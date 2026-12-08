@@ -12,9 +12,10 @@
 /captures
 .externalNativeBuild
 .cxx
-local.properties
-/app/release/app-release.aab
+/app/release/
+/.artifacts/
 /.idea/deviceManager.xml
-/.artifacts/0cf90893-45fc-4e3a-8ab5-6d839d88690d/implementation_plan.artifact.md
 /.idea/markdown.xml
 /.idea/studiobot.xml
+*.jks
+*.keystore
