@@ -20,6 +20,7 @@ public final class ShareRouteRegistry {
     ) {
         Map<String, HttpEndpoint> routes = new HashMap<>();
         routes.put("/", new IndexPageEndpoint(context, sharedFiles));
+        routes.put("/api/files", new FileListJsonEndpoint(sharedFiles));
         routes.put("/download", new LegacyDownloadEndpoint(context, sharedFiles));
         routes.put("/get-file", new FileDownloadEndpoint(context, sharedFiles, progressListener));
         return routes;
