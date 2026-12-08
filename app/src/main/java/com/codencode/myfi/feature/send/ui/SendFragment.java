@@ -17,6 +17,7 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.codencode.myfi.R;
+import com.codencode.myfi.feature.discovery.broadcast.BleDeviceBroadcaster;
 import com.codencode.myfi.feature.send.domain.ShareSession;
 import com.codencode.myfi.feature.send.domain.TransferProgress;
 
@@ -34,6 +35,8 @@ public class SendFragment extends Fragment {
     private ProgressBar transferProgressBar;
     private View serverStatusIndicator;
 
+    private BleDeviceBroadcaster bleBroadcaster;
+
     public SendFragment() {
         super(R.layout.fragment_send);
     }
@@ -41,6 +44,7 @@ public class SendFragment extends Fragment {
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        bleBroadcaster = new BleDeviceBroadcaster(requireContext());
         folderPickerContract = new FolderPickerContract(this, this::handleFolderSelection);
     }
 
@@ -125,5 +129,17 @@ public class SendFragment extends Fragment {
     public void onDestroy() {
         viewModel.onScreenDestroyed();
         super.onDestroy();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        bleBroadcaster.startBroadcasting();
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        bleBroadcaster.stopBroadcasting();
     }
 }
