@@ -18,6 +18,8 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.codencode.myfi.R;
 import com.codencode.myfi.feature.discovery.broadcast.BleDeviceBroadcaster;
+import com.codencode.myfi.feature.discovery.gatt.BleGattServerManager;
+import com.codencode.myfi.feature.discovery.gatt.GattServerManager;
 import com.codencode.myfi.feature.send.domain.ShareSession;
 import com.codencode.myfi.feature.send.domain.TransferProgress;
 
@@ -36,6 +38,8 @@ public class SendFragment extends Fragment {
     private View serverStatusIndicator;
 
     private BleDeviceBroadcaster bleBroadcaster;
+    private GattServerManager gattServerManager;
+    private volatile String currentServerUrl;
 
     public SendFragment() {
         super(R.layout.fragment_send);
@@ -45,6 +49,7 @@ public class SendFragment extends Fragment {
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         bleBroadcaster = new BleDeviceBroadcaster(requireContext());
+        gattServerManager = new BleGattServerManager(requireContext());
         folderPickerContract = new FolderPickerContract(this, this::handleFolderSelection);
     }
 
@@ -87,12 +92,14 @@ public class SendFragment extends Fragment {
 
     private void renderServerState(ShareSession session) {
         if (session.isServerRunning()) {
+            currentServerUrl = session.getServerUrl();
             serverStatusIndicator.setBackgroundResource(android.R.color.holo_green_light);
             serverToggleButton.setImageResource(R.drawable.power_on_state);
             showServerStartedMessage(session.getServerUrl());
             return;
         }
 
+        currentServerUrl = null;
         serverStatusIndicator.setBackgroundResource(android.R.color.holo_red_light);
         serverToggleButton.setImageResource(R.drawable.power_off_state);
         lastShownServerUrl = null;
@@ -135,11 +142,13 @@ public class SendFragment extends Fragment {
     public void onResume() {
         super.onResume();
         bleBroadcaster.startBroadcasting();
+        gattServerManager.startServer(() -> currentServerUrl != null ? currentServerUrl : "");
     }
 
     @Override
     public void onPause() {
         super.onPause();
         bleBroadcaster.stopBroadcasting();
+        gattServerManager.stopServer();
     }
 }

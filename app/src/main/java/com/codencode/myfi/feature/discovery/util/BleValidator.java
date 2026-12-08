@@ -9,8 +9,7 @@ public class BleValidator {
     private static final String TAG = "BleValidator";
 
     public static boolean isReadyToBroadcast(Context context, BluetoothAdapter adapter) {
-        if (adapter == null || !adapter.isEnabled()) {
-            Log.e(TAG, "Bluetooth is not enabled or not supported.");
+        if (!isBluetoothEnabled(adapter)) {
             return false;
         }
 
@@ -24,6 +23,27 @@ public class BleValidator {
             return false;
         }
 
+        return true;
+    }
+
+    public static boolean isReadyForGattServer(Context context, BluetoothAdapter adapter) {
+        if (!isBluetoothEnabled(adapter)) {
+            return false;
+        }
+
+        if (!BlePermissionHelper.hasConnectPermission(context)) {
+            Log.e(TAG, "Missing BLUETOOTH_CONNECT permission.");
+            return false;
+        }
+
+        return true;
+    }
+
+    private static boolean isBluetoothEnabled(BluetoothAdapter adapter) {
+        if (adapter == null || !adapter.isEnabled()) {
+            Log.e(TAG, "Bluetooth is not enabled or not supported.");
+            return false;
+        }
         return true;
     }
 }
