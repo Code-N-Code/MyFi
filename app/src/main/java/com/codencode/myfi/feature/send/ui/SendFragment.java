@@ -17,9 +17,11 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.codencode.myfi.R;
+import com.codencode.myfi.core.permission.PermissionRequester;
 import com.codencode.myfi.feature.discovery.broadcast.BleDeviceBroadcaster;
 import com.codencode.myfi.feature.discovery.gatt.BleGattServerManager;
 import com.codencode.myfi.feature.discovery.gatt.GattServerManager;
+import com.codencode.myfi.feature.discovery.util.BlePermissionHelper;
 import com.codencode.myfi.feature.send.domain.ShareSession;
 import com.codencode.myfi.feature.send.domain.TransferProgress;
 
@@ -39,6 +41,7 @@ public class SendFragment extends Fragment {
 
     private BleDeviceBroadcaster bleBroadcaster;
     private GattServerManager gattServerManager;
+    private PermissionRequester permissionRequester;
     private volatile String currentServerUrl;
 
     public SendFragment() {
@@ -50,6 +53,7 @@ public class SendFragment extends Fragment {
         super.onCreate(savedInstanceState);
         bleBroadcaster = new BleDeviceBroadcaster(requireContext());
         gattServerManager = new BleGattServerManager(requireContext());
+        permissionRequester = new PermissionRequester(this);
         folderPickerContract = new FolderPickerContract(this, this::handleFolderSelection);
     }
 
@@ -141,8 +145,10 @@ public class SendFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
-        bleBroadcaster.startBroadcasting();
-        gattServerManager.startServer(() -> currentServerUrl != null ? currentServerUrl : "");
+        permissionRequester.ensurePermissionsOnce(
+                BlePermissionHelper.getRequiredDiscoveryPermissions(),
+                blePermissionCallback
+        );
     }
 
     @Override
@@ -151,4 +157,22 @@ public class SendFragment extends Fragment {
         bleBroadcaster.stopBroadcasting();
         gattServerManager.stopServer();
     }
+
+    private final PermissionRequester.PermissionCallback blePermissionCallback =
+            new PermissionRequester.PermissionCallback() {
+                @Override
+                public void onGranted() {
+                    bleBroadcaster.startBroadcasting();
+                    gattServerManager.startServer(() -> currentServerUrl != null ? currentServerUrl : "");
+                }
+
+                @Override
+                public void onDenied() {
+                    Toast.makeText(
+                            requireContext(),
+                            "Nearby devices permission is required for desktop auto-discovery.",
+                            Toast.LENGTH_LONG
+                    ).show();
+                }
+            };
 }
