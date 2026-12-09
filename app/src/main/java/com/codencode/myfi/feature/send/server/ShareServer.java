@@ -4,6 +4,7 @@ import android.content.Context;
 
 import com.codencode.myfi.core.http.HttpEndpoint;
 import com.codencode.myfi.feature.send.domain.SharedFile;
+import com.codencode.myfi.feature.upload.data.DownloadsIncomingFileRepository;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,7 +19,12 @@ public class ShareServer extends NanoHTTPD {
 
     public ShareServer(int port, Context context) {
         super(port);
-        routes = ShareRouteRegistry.create(context, sharedFiles, this::notifyDownloadProgress);
+        routes = ShareRouteRegistry.create(
+                context,
+                sharedFiles,
+                this::notifyDownloadProgress,
+                new DownloadsIncomingFileRepository(context)
+        );
     }
 
     @Override
