@@ -1,9 +1,20 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Base.Theme.MyFi" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your light theme here. -->
-        <!-- <item name="colorPrimary">@color/my_light_primary</item> -->
+    <style name="Base.Theme.MyFi" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/myfi_orange</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="colorPrimaryContainer">@color/myfi_orange_soft</item>
+        <item name="colorOnPrimaryContainer">@color/myfi_orange</item>
+        <item name="colorSecondary">@color/myfi_green</item>
+        <item name="colorSurface">@color/myfi_surface</item>
+        <item name="android:windowBackground">@color/myfi_canvas</item>
+        <item name="android:statusBarColor">@color/myfi_canvas</item>
+        <item name="android:navigationBarColor">@color/myfi_surface</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 
     <style name="Theme.MyFi" parent="Base.Theme.MyFi" />
+
+    <style name="MyFi.BottomNav.ActiveIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">@color/myfi_orange_soft</item>
+    </style>
 </resources>

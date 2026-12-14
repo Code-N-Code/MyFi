@@ -2,4 +2,7 @@
     <string name="app_name">MyFi</string>
     <string name="server_on_off_button">Server On/Off Button</string>
     <string name="appName">MyFi</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_history">History</string>
+    <string name="nav_settings">Settings</string>
 </resources>

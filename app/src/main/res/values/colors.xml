@@ -4,4 +4,26 @@
     <color name="white">#FFFFFFFF</color>
     <color name="purple">#FF6200EE</color>
     <color name="grey">#FF808080</color>
+
+    <!-- MyFi Warm Bento Design System -->
+    <color name="myfi_canvas">#FFFAF8F5</color>
+    <color name="myfi_surface">#FFFFFFFF</color>
+    <color name="myfi_surface_peach">#FFFFF4EC</color>
+    <color name="myfi_surface_muted">#FFF3F1ED</color>
+    <color name="myfi_stroke">#FFEAE6DF</color>
+
+    <color name="myfi_orange">#FFEA580C</color>
+    <color name="myfi_orange_bright">#FFF97316</color>
+    <color name="myfi_orange_soft">#FFFFEDD5</color>
+
+    <color name="myfi_green">#FF22C55E</color>
+    <color name="myfi_green_soft">#FFE6F9EE</color>
+    <color name="myfi_green_text">#FF15803D</color>
+
+    <color name="myfi_red">#FFDC2626</color>
+    <color name="myfi_red_soft">#FFFEE2E2</color>
+
+    <color name="myfi_text_primary">#FF18181B</color>
+    <color name="myfi_text_secondary">#FF6B7280</color>
+    <color name="myfi_text_muted">#FF9CA3AF</color>
 </resources>
