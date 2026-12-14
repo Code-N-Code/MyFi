@@ -100,7 +100,7 @@
                 <div class="min-w-0">
                     <h1 class="h5 fw-bold mb-0 text-truncate">MyFi Server</h1>
                     <p class="brand-subtitle small text-secondary mb-0">
-                        Share files from Android over Wi-Fi
+                        Share files with Android over Wi-Fi
                     </p>
                 </div>
             </div>
@@ -115,6 +115,26 @@
 </header>
 
 <main class="container-fluid app-shell py-3 py-md-4">
+    <section class="card border-0 shadow-sm rounded-4 mb-3 mb-md-4" aria-labelledby="uploadHeading">
+        <div class="card-body p-3 p-md-4">
+            <h2 id="uploadHeading" class="h6 fw-semibold mb-2">
+                <i class="bi bi-upload me-1" aria-hidden="true"></i> Send files to Android
+            </h2>
+            <form id="uploadForm" action="/upload" method="post" enctype="multipart/form-data"
+                  data-max-bytes="{{maxUploadBytes}}">
+                <label for="uploadFiles" class="visually-hidden">Choose files to send</label>
+                <div class="d-flex flex-column flex-sm-row gap-2">
+                    <input id="uploadFiles" name="files" type="file" class="form-control"
+                           aria-describedby="uploadHelp" multiple required>
+                    <button id="uploadButton" type="submit" class="btn btn-primary text-nowrap">Send files</button>
+                </div>
+                <p id="uploadHelp" class="form-text mb-0">Files are saved to Downloads/MyFi. Up to 3 GB total per upload.</p>
+            </form>
+            <p id="uploadStatus" class="small mt-3 mb-0" role="status" hidden></p>
+            <ul id="uploadResults" class="list-group list-group-flush mt-2" hidden></ul>
+        </div>
+    </section>
+
     <section class="card border-0 shadow-sm rounded-4 overflow-hidden">
         <div class="card-header bg-white border-bottom p-3 p-md-4">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
@@ -252,6 +272,11 @@
         const visibleCount = document.getElementById('visibleCount');
         const itemLabel = document.getElementById('itemLabel');
         const noSearchResults = document.getElementById('noSearchResults');
+        const uploadForm = document.getElementById('uploadForm');
+        const uploadFiles = document.getElementById('uploadFiles');
+        const uploadButton = document.getElementById('uploadButton');
+        const uploadStatus = document.getElementById('uploadStatus');
+        const uploadResults = document.getElementById('uploadResults');
 
         const typeMap = {
             pdf: ['bi-file-earmark-pdf-fill', 'text-danger', 'PDF'],
@@ -369,6 +394,72 @@
 
             sortedRows.forEach((row) => fileList.appendChild(row));
         };
+
+        const showUploadStatus = (message, tone) => {
+            uploadStatus.textContent = message;
+            uploadStatus.className = 'small mt-3 mb-0 text-' + tone;
+            uploadStatus.hidden = false;
+        };
+
+        uploadForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            if (uploadButton.disabled || uploadFiles.files.length === 0) return;
+
+            uploadResults.replaceChildren();
+            uploadResults.hidden = true;
+
+            const files = Array.from(uploadFiles.files);
+            const totalBytes = files.reduce((total, file) => total + file.size, 0);
+            if (totalBytes > Number(uploadForm.dataset.maxBytes)) {
+                showUploadStatus('The selected files exceed 3 GB. Choose fewer or smaller files.', 'danger');
+                return;
+            }
+
+            const body = new FormData(uploadForm);
+            uploadFiles.disabled = true;
+            uploadButton.disabled = true;
+            showUploadStatus('Sending files to Android…', 'secondary');
+
+            try {
+                const response = await fetch(uploadForm.action, { method: 'POST', body });
+                const outcome = await response.json();
+                if (!response.ok || !Array.isArray(outcome.uploads)) {
+                    showUploadStatus(outcome.error || 'The upload failed. Try again.', 'danger');
+                    return;
+                }
+
+                let saved = 0;
+                outcome.uploads.forEach((result) => {
+                    const item = document.createElement('li');
+                    item.className = 'list-group-item px-0 small text-break';
+                    const status = document.createElement('strong');
+                    const detail = document.createElement('span');
+                    status.className = result.success ? 'text-success' : 'text-danger';
+                    status.textContent = result.success ? 'Saved: ' : 'Failed: ';
+                    if (result.success) {
+                        saved++;
+                        detail.textContent = result.savedFileName === result.originalFileName
+                            ? result.savedFileName
+                            : result.originalFileName + ' (saved as ' + result.savedFileName + ')';
+                    } else {
+                        detail.textContent = result.originalFileName + ' — ' + result.error;
+                    }
+                    item.append(status, detail);
+                    uploadResults.appendChild(item);
+                });
+                uploadResults.hidden = false;
+                showUploadStatus(
+                    'Saved ' + saved + ' of ' + outcome.uploads.length + ' files.',
+                    saved === outcome.uploads.length ? 'success' : 'danger'
+                );
+                uploadForm.reset();
+            } catch (error) {
+                showUploadStatus('Could not confirm the upload. Check your connection to MyFi before retrying.', 'danger');
+            } finally {
+                uploadFiles.disabled = false;
+                uploadButton.disabled = false;
+            }
+        });
 
         applyFileIcons();
         updateCount();

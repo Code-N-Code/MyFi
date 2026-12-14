@@ -58,7 +58,7 @@ public class ShareServerUploadTest {
     @Test
     public void upload_savesMultipleFilesAndReportsEachResult() throws IOException {
         ByteArrayOutputStream body = new ByteArrayOutputStream();
-        byte[] binary = {0, 1, (byte) 255};
+        byte[] binary = ("\u0000\u0001bytes-" + BOUNDARY).getBytes(StandardCharsets.UTF_8);
         addFile(body, "files", "café.bin", binary);
         addFile(body, "files", "empty.txt", new byte[0]);
         addFile(body, "files", "blocked.txt", new byte[]{9});
@@ -86,6 +86,9 @@ public class ShareServerUploadTest {
         addFile(body, "files", "valid.txt", new byte[]{1});
         addFile(body, "other", "invalid.txt", new byte[]{2});
         request("/upload", MULTIPART, finish(body), 400);
+        ByteArrayOutputStream incomplete = new ByteArrayOutputStream();
+        addFile(incomplete, "files", "unfinished.txt", new byte[]{1});
+        request("/upload", MULTIPART, incomplete.toByteArray(), 400);
 
         synchronized (receivedNames) {
             assertTrue(receivedNames.isEmpty());
@@ -97,7 +100,7 @@ public class ShareServerUploadTest {
         try (Socket socket = new Socket("127.0.0.1", server.getListeningPort())) {
             socket.setSoTimeout(3000);
             socket.getOutputStream().write(("POST /upload HTTP/1.1\r\nHost: localhost\r\n"
-                    + "Content-Type: " + MULTIPART + "\r\nContent-Length: 1073741825\r\n"
+                    + "Content-Type: " + MULTIPART + "\r\nContent-Length: 3001048577\r\n"
                     + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             assertTrue(response, response.startsWith("HTTP/1.1 413 "));

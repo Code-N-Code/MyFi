@@ -5,6 +5,7 @@ import static fi.iki.elonen.NanoHTTPD.newFixedLengthResponse;
 import android.content.Context;
 
 import com.codencode.myfi.core.http.HttpEndpoint;
+import com.codencode.myfi.feature.receive.server.FileUploadEndpoint;
 import com.codencode.myfi.feature.send.domain.SharedFile;
 import com.github.mustachejava.DefaultMustacheFactory;
 import com.github.mustachejava.Mustache;
@@ -32,6 +33,7 @@ public class IndexPageEndpoint implements HttpEndpoint {
     public NanoHTTPD.Response handle(NanoHTTPD.IHTTPSession session) {
         Map<String, Object> scope = new HashMap<>();
         scope.put("files", sharedFiles);
+        scope.put("maxUploadBytes", FileUploadEndpoint.MAX_UPLOAD_BYTES);
 
         try {
             MustacheFactory factory = new DefaultMustacheFactory();

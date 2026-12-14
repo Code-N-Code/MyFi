@@ -41,6 +41,7 @@ dependencies {
     androidTestImplementation libs.espresso.core
 
     implementation libs.nanohttpd
+    implementation libs.commons.fileupload
 
     // Activity + Fragment
     implementation libs.androidx.fragment
