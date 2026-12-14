@@ -3,6 +3,8 @@ package com.codencode.myfi.feature.send.server;
 import android.content.Context;
 
 import com.codencode.myfi.core.http.HttpEndpoint;
+import com.codencode.myfi.feature.receive.data.IncomingFileRepository;
+import com.codencode.myfi.feature.receive.server.FileUploadEndpoint;
 import com.codencode.myfi.feature.send.domain.SharedFile;
 
 import java.util.HashMap;
@@ -16,13 +18,15 @@ public final class ShareRouteRegistry {
     public static Map<String, HttpEndpoint> create(
             Context context,
             List<SharedFile> sharedFiles,
-            ShareServerEventListener progressListener
+            ShareServerEventListener progressListener,
+            IncomingFileRepository incomingFiles
     ) {
         Map<String, HttpEndpoint> routes = new HashMap<>();
         routes.put("/", new IndexPageEndpoint(context, sharedFiles));
         routes.put("/api/files", new FileListJsonEndpoint(sharedFiles));
         routes.put("/download", new LegacyDownloadEndpoint(context, sharedFiles));
         routes.put("/get-file", new FileDownloadEndpoint(context, sharedFiles, progressListener));
+        routes.put("/upload", new FileUploadEndpoint(incomingFiles));
         return routes;
     }
 }

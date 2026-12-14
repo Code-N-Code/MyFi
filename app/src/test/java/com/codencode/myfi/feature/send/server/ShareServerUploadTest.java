@@ -1,0 +1,154 @@
+package com.codencode.myfi.feature.send.server;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import com.codencode.myfi.feature.receive.domain.ReceiveResult;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.Socket;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+public class ShareServerUploadTest {
+    private static final String BOUNDARY = "myfi-test-boundary";
+    private static final String MULTIPART = "multipart/form-data; boundary=" + BOUNDARY;
+
+    private final List<String> receivedNames = new ArrayList<>();
+    private final List<byte[]> receivedBytes = new ArrayList<>();
+    private ShareServer server;
+
+    @Before
+    public void startServer() throws IOException {
+        server = new ShareServer(0, null, file -> {
+            String name = file.getOriginalFileName();
+            try {
+                byte[] bytes = file.getInputStream().readAllBytes();
+                assertEquals(bytes.length, file.getSizeBytes());
+                synchronized (receivedNames) {
+                    receivedNames.add(name);
+                    receivedBytes.add(bytes);
+                }
+            } catch (IOException exception) {
+                throw new AssertionError(exception);
+            }
+            return "blocked.txt".equals(name)
+                    ? ReceiveResult.failure(name, "Storage is full")
+                    : ReceiveResult.success(name, name);
+        });
+        server.start();
+    }
+
+    @After
+    public void stopServer() {
+        server.stop();
+    }
+
+    @Test
+    public void upload_savesMultipleFilesAndReportsEachResult() throws IOException {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        byte[] binary = {0, 1, (byte) 255};
+        addFile(body, "files", "café.bin", binary);
+        addFile(body, "files", "empty.txt", new byte[0]);
+        addFile(body, "files", "blocked.txt", new byte[]{9});
+
+        String response = request("/upload", MULTIPART, finish(body), 200);
+
+        synchronized (receivedNames) {
+            assertEquals(List.of("café.bin", "empty.txt", "blocked.txt"), receivedNames);
+            assertArrayEquals(binary, receivedBytes.get(0));
+            assertArrayEquals(new byte[0], receivedBytes.get(1));
+            assertArrayEquals(new byte[]{9}, receivedBytes.get(2));
+        }
+        assertEquals("{\"uploads\":[{\"originalFileName\":\"café.bin\",\"success\":true,"
+                + "\"savedFileName\":\"café.bin\"},{\"originalFileName\":\"empty.txt\",\"success\":true,"
+                + "\"savedFileName\":\"empty.txt\"},{\"originalFileName\":\"blocked.txt\","
+                + "\"success\":false,\"error\":\"Storage is full\"}]}", response);
+    }
+
+    @Test
+    public void upload_rejectsMalformedRequestsBeforeSavingAnyFiles() throws IOException {
+        request("/upload", "text/plain", new byte[]{1}, 415);
+        request("/upload", "multipart/form-data", new byte[]{1}, 400);
+
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        addFile(body, "files", "valid.txt", new byte[]{1});
+        addFile(body, "other", "invalid.txt", new byte[]{2});
+        request("/upload", MULTIPART, finish(body), 400);
+
+        synchronized (receivedNames) {
+            assertTrue(receivedNames.isEmpty());
+        }
+    }
+
+    @Test
+    public void upload_rejectsOversizedRequestBeforeReadingBody() throws IOException {
+        try (Socket socket = new Socket("127.0.0.1", server.getListeningPort())) {
+            socket.setSoTimeout(3000);
+            socket.getOutputStream().write(("POST /upload HTTP/1.1\r\nHost: localhost\r\n"
+                    + "Content-Type: " + MULTIPART + "\r\nContent-Length: 1073741825\r\n"
+                    + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(response, response.startsWith("HTTP/1.1 413 "));
+        }
+    }
+
+    @Test
+    public void upload_requiresPostAndPreservesExistingRoutes() throws IOException {
+        assertEquals("{\"error\":\"Uploads require a POST request\"}", request("/upload", null, null, 405));
+        assertEquals("[]", request("/api/files", null, null, 200));
+        request("/get-file?id=0", null, null, 404);
+        request("/download", null, null, 404);
+    }
+
+    private String request(String path, String contentType, byte[] body, int status) throws IOException {
+        URL url = new URL("http://127.0.0.1:" + server.getListeningPort() + path);
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        connection.setReadTimeout(3000);
+        try {
+            if (body != null) {
+                connection.setRequestMethod("POST");
+                connection.setRequestProperty("Content-Type", contentType);
+                connection.setFixedLengthStreamingMode(body.length);
+                connection.setDoOutput(true);
+                try (OutputStream output = connection.getOutputStream()) {
+                    output.write(body);
+                }
+            }
+            assertEquals(status, connection.getResponseCode());
+            try (InputStream response = status >= 400 ? connection.getErrorStream() : connection.getInputStream()) {
+                return new String(response.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static void addFile(ByteArrayOutputStream body, String field, String name, byte[] bytes) {
+        append(body, "--" + BOUNDARY + "\r\nContent-Disposition: form-data; name=\""
+                + field + "\"; filename=\"" + name + "\"\r\nContent-Type: application/octet-stream\r\n\r\n");
+        body.write(bytes, 0, bytes.length);
+        append(body, "\r\n");
+    }
+
+    private static byte[] finish(ByteArrayOutputStream body) {
+        append(body, "--" + BOUNDARY + "--\r\n");
+        return body.toByteArray();
+    }
+
+    private static void append(ByteArrayOutputStream body, String text) {
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        body.write(bytes, 0, bytes.length);
+    }
+}
