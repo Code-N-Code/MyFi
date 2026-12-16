@@ -10,6 +10,7 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
 import com.codencode.myfi.core.network.QrCodeGenerator;
+import com.codencode.myfi.core.storage.MyFiPreferences;
 import com.codencode.myfi.feature.send.ShareSessionManager;
 import com.codencode.myfi.feature.send.domain.ShareSession;
 import com.codencode.myfi.feature.send.domain.TransferProgress;
@@ -22,6 +23,7 @@ public class SendViewModel extends AndroidViewModel {
     private static final String TRANSFER_COMPLETE_STATUS = "Online (Transfer Complete)";
 
     private final ShareSessionManager sessionManager;
+    private final MyFiPreferences preferences;
     private final MutableLiveData<SendUiState> uiState = new MutableLiveData<>();
 
     private ShareSession shareSession;
@@ -31,6 +33,7 @@ public class SendViewModel extends AndroidViewModel {
 
     public SendViewModel(@NonNull Application application) {
         super(application);
+        preferences = new MyFiPreferences(application);
         sessionManager = new ShareSessionManager(application);
         sessionManager.setDownloadProgressListener(this::onDownloadProgress);
         shareSession = sessionManager.stopSharing();
@@ -43,6 +46,21 @@ public class SendViewModel extends AndroidViewModel {
     }
 
     public void onScreenStarted() {
+        if (preferences.isAutoStartEnabled()) {
+            startServer();
+        }
+    }
+
+    public void onServerToggleClicked() {
+        if (shareSession.isServerRunning()) {
+            shareSession = sessionManager.stopSharing();
+            publishState();
+        } else {
+            startServer();
+        }
+    }
+
+    private void startServer() {
         try {
             shareSession = sessionManager.startSharing();
             qrCode = QrCodeGenerator.generate(shareSession.getServerUrl());
@@ -50,17 +68,6 @@ public class SendViewModel extends AndroidViewModel {
         } catch (IOException exception) {
             throw new RuntimeException(exception);
         }
-    }
-
-    public void onServerToggleClicked() {
-        if (shareSession.isServerRunning()) {
-            shareSession = sessionManager.stopSharing();
-        } else {
-            onScreenStarted();
-            return;
-        }
-
-        publishState();
     }
 
     public void onFolderSelected(Uri folderUri) {

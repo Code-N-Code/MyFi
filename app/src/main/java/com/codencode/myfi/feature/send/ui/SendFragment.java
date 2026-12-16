@@ -1,11 +1,9 @@
 package com.codencode.myfi.feature.send.ui;
 
-import android.bluetooth.BluetoothAdapter;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.StatFs;
@@ -30,6 +28,7 @@ import androidx.lifecycle.ViewModelProvider;
 import com.codencode.myfi.MainActivity;
 import com.codencode.myfi.R;
 import com.codencode.myfi.core.permission.PermissionRequester;
+import com.codencode.myfi.core.storage.MyFiPreferences;
 import com.codencode.myfi.feature.discovery.broadcast.BleDeviceBroadcaster;
 import com.codencode.myfi.feature.discovery.gatt.BleGattServerManager;
 import com.codencode.myfi.feature.discovery.gatt.GattServerManager;
@@ -62,6 +61,8 @@ public class SendFragment extends Fragment {
     private BleDeviceBroadcaster bleBroadcaster;
     private GattServerManager gattServerManager;
     private PermissionRequester permissionRequester;
+    private MyFiPreferences preferences;
+    private boolean serverRunning;
     private volatile String currentServerUrl;
     @Nullable
     private Bitmap currentQrBitmap;
@@ -73,6 +74,7 @@ public class SendFragment extends Fragment {
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        preferences = new MyFiPreferences(requireContext());
         bleBroadcaster = new BleDeviceBroadcaster(requireContext());
         gattServerManager = new BleGattServerManager(requireContext());
         permissionRequester = new PermissionRequester(this);
@@ -129,27 +131,13 @@ public class SendFragment extends Fragment {
     }
 
     private void populateDeviceAndStorageInfo() {
-        bleDeviceLabel.setText("BLE · " + resolveBroadcastDeviceName());
+        bleDeviceLabel.setText("BLE · " + preferences.getDeviceName());
 
         File downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         String freeFormatted = getAvailableSpaceFormatted(downloadsDir);
         saveLocationText.setText(freeFormatted != null
                 ? "Downloads/MyFi · " + freeFormatted
                 : "Downloads/MyFi");
-    }
-
-    private String resolveBroadcastDeviceName() {
-        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-        if (adapter != null && BlePermissionHelper.hasConnectPermission(requireContext())) {
-            try {
-                String btName = adapter.getName();
-                if (btName != null && !btName.trim().isEmpty()) {
-                    return btName.trim();
-                }
-            } catch (SecurityException ignored) {
-            }
-        }
-        return Build.MODEL != null ? Build.MODEL : "Android Device";
     }
 
     @Nullable
@@ -195,7 +183,8 @@ public class SendFragment extends Fragment {
     }
 
     private void renderServerState(ShareSession session) {
-        if (session.isServerRunning()) {
+        serverRunning = session.isServerRunning();
+        if (serverRunning) {
             currentServerUrl = session.getServerUrl();
             serverStatusPill.setBackgroundResource(R.drawable.bg_pill_green);
             serverStatusDot.setBackgroundResource(R.drawable.bg_dot_green);
@@ -204,8 +193,11 @@ public class SendFragment extends Fragment {
             serverToggleButton.setBackgroundResource(R.drawable.bg_power_on);
             heroTitleText.setText("Ready to Connect");
             serverIpPillText.setText(formatDisplayAddress(currentServerUrl));
-            bleDeviceLabel.setText("BLE · " + resolveBroadcastDeviceName());
+            bleDeviceLabel.setText("BLE · " + preferences.getDeviceName());
             logServerStarted(currentServerUrl);
+            if (isResumed()) {
+                startBleIfPermitted();
+            }
             return;
         }
 
@@ -218,6 +210,8 @@ public class SendFragment extends Fragment {
         serverToggleButton.setBackgroundResource(R.drawable.bg_power_off);
         heroTitleText.setText("Server Paused");
         serverIpPillText.setText("Tap power to resume");
+        bleDeviceLabel.setText("BLE · Paused");
+        stopBle();
     }
 
     private String formatDisplayAddress(@Nullable String url) {
@@ -296,17 +290,36 @@ public class SendFragment extends Fragment {
     }
 
     @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden && serverRunning) {
+            bleDeviceLabel.setText("BLE · " + preferences.getDeviceName());
+        }
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
+        if (serverRunning) {
+            bleDeviceLabel.setText("BLE · " + preferences.getDeviceName());
+            startBleIfPermitted();
+        }
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        stopBle();
+    }
+
+    private void startBleIfPermitted() {
         permissionRequester.ensurePermissionsOnce(
                 BlePermissionHelper.getRequiredDiscoveryPermissions(),
                 blePermissionCallback
         );
     }
 
-    @Override
-    public void onPause() {
-        super.onPause();
+    private void stopBle() {
         bleBroadcaster.stopBroadcasting();
         gattServerManager.stopServer();
     }
@@ -315,7 +328,7 @@ public class SendFragment extends Fragment {
             new PermissionRequester.PermissionCallback() {
                 @Override
                 public void onGranted() {
-                    bleDeviceLabel.setText("BLE · " + resolveBroadcastDeviceName());
+                    bleDeviceLabel.setText("BLE · " + preferences.getDeviceName());
                     bleBroadcaster.startBroadcasting();
                     gattServerManager.startServer(() -> currentServerUrl != null ? currentServerUrl : "");
                 }

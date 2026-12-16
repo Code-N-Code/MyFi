@@ -7,6 +7,7 @@ import android.net.Uri;
 import androidx.annotation.NonNull;
 
 import com.codencode.myfi.core.network.LocalAddressProvider;
+import com.codencode.myfi.core.storage.MyFiPreferences;
 import com.codencode.myfi.feature.send.data.SafShareFolderRepository;
 import com.codencode.myfi.feature.send.data.ShareFolderRepository;
 import com.codencode.myfi.feature.send.domain.ShareSession;
@@ -19,27 +20,41 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class ShareSessionManager {
-    private static final int PORT = 8080;
-
     private final Context appContext;
+    private final MyFiPreferences preferences;
     private final ShareFolderRepository folderRepository;
-    private final ShareServer shareServer;
     private final List<SharedFile> sharedFiles = new ArrayList<>();
 
+    private ShareServer shareServer;
+    private ShareServerEventListener progressListener;
+    private int activePort;
     private boolean serverRunning;
     private String serverUrl;
 
     public ShareSessionManager(@NonNull Context context) {
         appContext = context.getApplicationContext();
+        preferences = new MyFiPreferences(appContext);
         folderRepository = new SafShareFolderRepository(appContext);
-        shareServer = new ShareServer(PORT, appContext);
+        activePort = preferences.getServerPort();
+        shareServer = new ShareServer(activePort, appContext);
     }
 
     public ShareSession startSharing() throws IOException {
         if (!serverRunning) {
+            int configuredPort = preferences.getServerPort();
+            if (shareServer == null || activePort != configuredPort) {
+                activePort = configuredPort;
+                shareServer = new ShareServer(activePort, appContext);
+                if (progressListener != null) {
+                    shareServer.setDownloadProgressListener(progressListener);
+                }
+                if (!sharedFiles.isEmpty()) {
+                    shareServer.setSharedFiles(sharedFiles);
+                }
+            }
             shareServer.start();
             serverRunning = true;
-            serverUrl = "http://" + LocalAddressProvider.getHotspotIpv4Address() + ":" + PORT;
+            serverUrl = "http://" + LocalAddressProvider.getHotspotIpv4Address() + ":" + activePort;
         }
 
         return currentSession();
@@ -69,6 +84,7 @@ public final class ShareSessionManager {
     }
 
     public void setDownloadProgressListener(ShareServerEventListener listener) {
+        progressListener = listener;
         shareServer.setDownloadProgressListener(listener);
     }
 

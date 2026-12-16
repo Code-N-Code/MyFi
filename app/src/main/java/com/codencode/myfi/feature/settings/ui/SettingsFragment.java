@@ -1,14 +1,10 @@
 package com.codencode.myfi.feature.settings.ui;
 
-import android.bluetooth.BluetoothAdapter;
-import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
@@ -26,6 +22,7 @@ import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 
 import com.codencode.myfi.R;
+import com.codencode.myfi.core.storage.MyFiPreferences;
 import com.codencode.myfi.feature.discovery.util.BlePermissionHelper;
 import com.google.android.material.materialswitch.MaterialSwitch;
 
@@ -33,13 +30,7 @@ import java.io.File;
 
 public class SettingsFragment extends Fragment {
 
-    private static final String PREFS_NAME = "myfi_settings";
-    private static final String KEY_DEVICE_NAME = "device_name";
-    private static final String KEY_REQUIRE_APPROVAL = "require_approval";
-    private static final String KEY_AUTO_START = "auto_start_broadcast";
-    private static final String KEY_SERVER_PORT = "server_port";
-
-    private SharedPreferences prefs;
+    private MyFiPreferences preferences;
 
     private TextView deviceNameText;
     private TextView serverPortText;
@@ -57,7 +48,7 @@ public class SettingsFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
-        prefs = requireContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        preferences = new MyFiPreferences(requireContext());
         bindViews(view);
         loadSettings();
         configureActions(view);
@@ -81,14 +72,11 @@ public class SettingsFragment extends Fragment {
     }
 
     private void loadSettings() {
-        String savedName = prefs.getString(KEY_DEVICE_NAME, resolveDefaultDeviceName());
-        deviceNameText.setText(savedName);
+        deviceNameText.setText(preferences.getDeviceName());
+        serverPortText.setText(String.valueOf(preferences.getServerPort()));
 
-        int savedPort = prefs.getInt(KEY_SERVER_PORT, 8080);
-        serverPortText.setText(String.valueOf(savedPort));
-
-        boolean requireApproval = prefs.getBoolean(KEY_REQUIRE_APPROVAL, true);
-        boolean autoStart = prefs.getBoolean(KEY_AUTO_START, true);
+        boolean requireApproval = preferences.isRequireApprovalEnabled();
+        boolean autoStart = preferences.isAutoStartEnabled();
         approvalSwitch.setChecked(requireApproval);
         autoStartSwitch.setChecked(autoStart);
         applySwitchTint(approvalSwitch, requireApproval);
@@ -106,12 +94,12 @@ public class SettingsFragment extends Fragment {
                 Toast.makeText(requireContext(), "Files save to Downloads/MyFi", Toast.LENGTH_SHORT).show());
 
         approvalSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            prefs.edit().putBoolean(KEY_REQUIRE_APPROVAL, isChecked).apply();
+            preferences.setRequireApprovalEnabled(isChecked);
             applySwitchTint(approvalSwitch, isChecked);
         });
 
         autoStartSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            prefs.edit().putBoolean(KEY_AUTO_START, isChecked).apply();
+            preferences.setAutoStartEnabled(isChecked);
             applySwitchTint(autoStartSwitch, isChecked);
         });
 
@@ -168,7 +156,7 @@ public class SettingsFragment extends Fragment {
                 .setPositiveButton("Save", (dialog, which) -> {
                     String updated = input.getText().toString().trim();
                     if (!updated.isEmpty()) {
-                        prefs.edit().putString(KEY_DEVICE_NAME, updated).apply();
+                        preferences.setDeviceName(updated);
                         deviceNameText.setText(updated);
                     }
                 })
@@ -186,7 +174,7 @@ public class SettingsFragment extends Fragment {
                     try {
                         int port = Integer.parseInt(input.getText().toString().trim());
                         if (port >= 1024 && port <= 65535) {
-                            prefs.edit().putInt(KEY_SERVER_PORT, port).apply();
+                            preferences.setServerPort(port);
                             serverPortText.setText(String.valueOf(port));
                         } else {
                             Toast.makeText(requireContext(), "Port must be 1024–65535", Toast.LENGTH_SHORT).show();
@@ -213,20 +201,6 @@ public class SettingsFragment extends Fragment {
         container.setPadding(horizontalPadding, 8, horizontalPadding, 0);
         container.addView(input);
         return container;
-    }
-
-    private String resolveDefaultDeviceName() {
-        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-        if (adapter != null && BlePermissionHelper.hasConnectPermission(requireContext())) {
-            try {
-                String btName = adapter.getName();
-                if (btName != null && !btName.trim().isEmpty()) {
-                    return btName.trim();
-                }
-            } catch (SecurityException ignored) {
-            }
-        }
-        return Build.MODEL != null ? Build.MODEL : "Android Device";
     }
 
     private String resolveVersionName() {
