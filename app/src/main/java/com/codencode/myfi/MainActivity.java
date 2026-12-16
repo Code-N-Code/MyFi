@@ -15,6 +15,7 @@ import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
 
+import com.codencode.myfi.feature.chat.ui.TransferChatFragment;
 import com.codencode.myfi.feature.history.ui.HistoryFragment;
 import com.codencode.myfi.feature.send.ui.SendFragment;
 import com.codencode.myfi.feature.settings.ui.SettingsFragment;
@@ -65,6 +66,22 @@ public class MainActivity extends AppCompatActivity {
 
     public void openSettingsTab() {
         bottomNavigation.setSelectedItemId(R.id.nav_settings);
+    }
+
+    public void openTransferChat(@NonNull String deviceName) {
+        FragmentTransaction tx = getSupportFragmentManager().beginTransaction();
+        if (homeFragment != null) {
+            tx.hide(homeFragment);
+        }
+        if (historyFragment != null) {
+            tx.hide(historyFragment);
+        }
+        if (settingsFragment != null) {
+            tx.hide(settingsFragment);
+        }
+        tx.add(R.id.fragment_container, TransferChatFragment.newInstance(deviceName))
+                .addToBackStack("transfer_chat")
+                .commit();
     }
 
     public void setBottomNavigationVisible(boolean visible) {

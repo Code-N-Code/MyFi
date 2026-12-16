@@ -242,12 +242,9 @@ public class SendFragment extends Fragment {
     }
 
     private void openTransferChat(String deviceName) {
-        // TransferChatFragment will be wired here in Milestone 5
-        Toast.makeText(
-                requireContext(),
-                "Transfer Chat for " + deviceName + " coming in Milestone 5",
-                Toast.LENGTH_SHORT
-        ).show();
+        if (getActivity() instanceof MainActivity) {
+            ((MainActivity) getActivity()).openTransferChat(deviceName);
+        }
     }
 
     private void showFullscreenQrDialog() {
