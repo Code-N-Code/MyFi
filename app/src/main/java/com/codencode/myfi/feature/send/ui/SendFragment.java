@@ -1,21 +1,33 @@
 package com.codencode.myfi.feature.send.ui;
 
-import android.net.Uri;
+import android.bluetooth.BluetoothAdapter;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.os.StatFs;
+import android.text.format.Formatter;
 import android.util.Log;
+import android.view.LayoutInflater;
 import android.view.View;
-import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.codencode.myfi.MainActivity;
 import com.codencode.myfi.R;
 import com.codencode.myfi.core.permission.PermissionRequester;
 import com.codencode.myfi.feature.discovery.broadcast.BleDeviceBroadcaster;
@@ -25,24 +37,34 @@ import com.codencode.myfi.feature.discovery.util.BlePermissionHelper;
 import com.codencode.myfi.feature.send.domain.ShareSession;
 import com.codencode.myfi.feature.send.domain.TransferProgress;
 
+import java.io.File;
+
 public class SendFragment extends Fragment {
     private static final String TAG = "ShareServer";
 
-    private FolderPickerContract folderPickerContract;
     private SendViewModel viewModel;
     private String lastShownServerUrl;
 
+    private LinearLayout serverStatusPill;
+    private View serverStatusDot;
     private TextView serverStatusText;
-    private TextView transferSpeedText;
     private ImageButton serverToggleButton;
+    private TextView heroTitleText;
+    private TextView bleDeviceLabel;
+    private TextView serverIpPillText;
     private ImageView qrCodeView;
+    private TextView saveLocationText;
+    private TextView activityTitleText;
+    private TextView activitySubtitleText;
+    private TextView activityBadgeText;
     private ProgressBar transferProgressBar;
-    private View serverStatusIndicator;
 
     private BleDeviceBroadcaster bleBroadcaster;
     private GattServerManager gattServerManager;
     private PermissionRequester permissionRequester;
     private volatile String currentServerUrl;
+    @Nullable
+    private Bitmap currentQrBitmap;
 
     public SendFragment() {
         super(R.layout.fragment_send);
@@ -54,7 +76,6 @@ public class SendFragment extends Fragment {
         bleBroadcaster = new BleDeviceBroadcaster(requireContext());
         gattServerManager = new BleGattServerManager(requireContext());
         permissionRequester = new PermissionRequester(this);
-        folderPickerContract = new FolderPickerContract(this, this::handleFolderSelection);
     }
 
     @Override
@@ -64,76 +85,211 @@ public class SendFragment extends Fragment {
         viewModel = new ViewModelProvider(this).get(SendViewModel.class);
         bindViews(view);
         configureActions(view);
+        populateDeviceAndStorageInfo();
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
         viewModel.onScreenStarted();
     }
 
     private void bindViews(View view) {
+        serverStatusPill = view.findViewById(R.id.server_status_pill);
+        serverStatusDot = view.findViewById(R.id.server_status_view);
         serverStatusText = view.findViewById(R.id.serverStatus);
-        transferSpeedText = view.findViewById(R.id.tv_transfer_speed);
         serverToggleButton = view.findViewById(R.id.server_on_off_button);
+        heroTitleText = view.findViewById(R.id.tv_hero_title);
+        bleDeviceLabel = view.findViewById(R.id.tv_ble_device_label);
+        serverIpPillText = view.findViewById(R.id.tv_server_ip_pill);
         qrCodeView = view.findViewById(R.id.imgQRCode);
+        saveLocationText = view.findViewById(R.id.tv_save_location);
+        activityTitleText = view.findViewById(R.id.tv_activity_title);
+        activitySubtitleText = view.findViewById(R.id.tv_activity_subtitle);
+        activityBadgeText = view.findViewById(R.id.tv_activity_badge);
         transferProgressBar = view.findViewById(R.id.transfer_progress_bar);
-        serverStatusIndicator = view.findViewById(R.id.server_status_view);
     }
 
     private void configureActions(View view) {
-        Button selectFolderButton = view.findViewById(R.id.btn_select_folder);
-        selectFolderButton.setOnClickListener(ignored -> folderPickerContract.openPicker());
         serverToggleButton.setOnClickListener(ignored -> viewModel.onServerToggleClicked());
+
+        View.OnClickListener openTrustedSheet = ignored -> showTrustedDevicesSheet();
+        view.findViewById(R.id.card_trusted_devices).setOnClickListener(openTrustedSheet);
+        view.findViewById(R.id.tv_trusted_all).setOnClickListener(openTrustedSheet);
+        view.findViewById(R.id.btn_open_chat).setOnClickListener(ignored -> openTransferChat("Danis-PC"));
+
+        View.OnClickListener expandQr = ignored -> showFullscreenQrDialog();
+        view.findViewById(R.id.btn_expand_qr).setOnClickListener(expandQr);
+        qrCodeView.setOnClickListener(expandQr);
+        view.findViewById(R.id.btn_copy_link).setOnClickListener(ignored -> copyServerLink());
+
+        View.OnClickListener openHistory = ignored -> {
+            if (getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).openHistoryTab();
+            }
+        };
+        view.findViewById(R.id.card_today_stats).setOnClickListener(openHistory);
+        view.findViewById(R.id.card_recent_activity).setOnClickListener(openHistory);
+    }
+
+    private void populateDeviceAndStorageInfo() {
+        bleDeviceLabel.setText("BLE · " + resolveBroadcastDeviceName());
+
+        File downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        String freeFormatted = getAvailableSpaceFormatted(downloadsDir);
+        saveLocationText.setText(freeFormatted != null
+                ? "Downloads/MyFi · " + freeFormatted
+                : "Downloads/MyFi");
+    }
+
+    private String resolveBroadcastDeviceName() {
+        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        if (adapter != null && BlePermissionHelper.hasConnectPermission(requireContext())) {
+            try {
+                String btName = adapter.getName();
+                if (btName != null && !btName.trim().isEmpty()) {
+                    return btName.trim();
+                }
+            } catch (SecurityException ignored) {
+            }
+        }
+        return Build.MODEL != null ? Build.MODEL : "Android Device";
+    }
+
+    @Nullable
+    private String getAvailableSpaceFormatted(File targetDir) {
+        try {
+            File path = targetDir != null && targetDir.exists() ? targetDir : requireContext().getFilesDir();
+            StatFs statFs = new StatFs(path.getAbsolutePath());
+            return Formatter.formatShortFileSize(requireContext(), statFs.getAvailableBytes());
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
     }
 
     private void render(SendUiState state) {
         ShareSession session = state.getShareSession();
-        serverStatusText.setText(state.getStatusMessage());
         renderServerState(session);
         renderTransfer(state.getTransferProgress());
 
-        if (state.getQrCode() != null) {
-            qrCodeView.setImageBitmap(state.getQrCode());
+        currentQrBitmap = state.getQrCode();
+        if (currentQrBitmap != null) {
+            qrCodeView.setImageBitmap(currentQrBitmap);
         }
-    }
-
-    private void renderServerState(ShareSession session) {
-        if (session.isServerRunning()) {
-            currentServerUrl = session.getServerUrl();
-            serverStatusIndicator.setBackgroundResource(android.R.color.holo_green_light);
-            serverToggleButton.setImageResource(R.drawable.power_on_state);
-            showServerStartedMessage(session.getServerUrl());
-            return;
-        }
-
-        currentServerUrl = null;
-        serverStatusIndicator.setBackgroundResource(android.R.color.holo_red_light);
-        serverToggleButton.setImageResource(R.drawable.power_off_state);
-        lastShownServerUrl = null;
     }
 
     private void renderTransfer(@Nullable TransferProgress progress) {
         if (progress == null) {
             transferProgressBar.setVisibility(View.GONE);
-            transferSpeedText.setVisibility(View.GONE);
+            activityTitleText.setText("Recent Activity");
+            activitySubtitleText.setText("vacation_photo.jpg · 4.2 MB · Danis-PC");
+            activityBadgeText.setBackgroundResource(R.drawable.bg_pill_green);
+            activityBadgeText.setTextColor(ContextCompat.getColor(requireContext(), R.color.myfi_green_text));
+            activityBadgeText.setText("Sent");
             return;
         }
 
         transferProgressBar.setVisibility(View.VISIBLE);
         transferProgressBar.setProgress(progress.getPercentage());
-        transferSpeedText.setVisibility(View.VISIBLE);
-        transferSpeedText.setText(progress.getSpeed());
+        activityTitleText.setText("Transferring...");
+        activitySubtitleText.setText(progress.getPercentage() + "% · " + progress.getSpeed());
+        activityBadgeText.setBackgroundResource(R.drawable.bg_pill_orange);
+        activityBadgeText.setTextColor(ContextCompat.getColor(requireContext(), R.color.myfi_orange));
+        activityBadgeText.setText(progress.getPercentage() + "%");
     }
 
-    private void showServerStartedMessage(@Nullable String serverUrl) {
-        if (serverUrl == null || serverUrl.equals(lastShownServerUrl)) {
+    private void renderServerState(ShareSession session) {
+        if (session.isServerRunning()) {
+            currentServerUrl = session.getServerUrl();
+            serverStatusPill.setBackgroundResource(R.drawable.bg_pill_green);
+            serverStatusDot.setBackgroundResource(R.drawable.bg_dot_green);
+            serverStatusText.setText("Online");
+            serverStatusText.setTextColor(ContextCompat.getColor(requireContext(), R.color.myfi_green_text));
+            serverToggleButton.setBackgroundResource(R.drawable.bg_power_on);
+            heroTitleText.setText("Ready to Connect");
+            serverIpPillText.setText(formatDisplayAddress(currentServerUrl));
+            bleDeviceLabel.setText("BLE · " + resolveBroadcastDeviceName());
+            logServerStarted(currentServerUrl);
             return;
         }
 
-        lastShownServerUrl = serverUrl;
-        Log.d(TAG, "Server started at " + serverUrl);
-        Toast.makeText(requireContext(), "Server started at: " + serverUrl, Toast.LENGTH_LONG).show();
+        currentServerUrl = null;
+        lastShownServerUrl = null;
+        serverStatusPill.setBackgroundResource(R.drawable.bg_pill_red);
+        serverStatusDot.setBackgroundResource(R.drawable.bg_dot_red);
+        serverStatusText.setText("Offline");
+        serverStatusText.setTextColor(ContextCompat.getColor(requireContext(), R.color.myfi_red));
+        serverToggleButton.setBackgroundResource(R.drawable.bg_power_off);
+        heroTitleText.setText("Server Paused");
+        serverIpPillText.setText("Tap power to resume");
     }
 
-    private void handleFolderSelection(Uri uri) {
-        viewModel.onFolderSelected(uri);
+    private String formatDisplayAddress(@Nullable String url) {
+        if (url == null || url.isEmpty() || url.contains("IP Not Found")) {
+            return "Wi-Fi / Hotspot off";
+        }
+        return url.replace("http://", "");
+    }
+
+    private void logServerStarted(@Nullable String serverUrl) {
+        if (serverUrl == null || serverUrl.equals(lastShownServerUrl)) {
+            return;
+        }
+        lastShownServerUrl = serverUrl;
+        Log.d(TAG, "Server started at " + serverUrl);
+    }
+
+    private void showTrustedDevicesSheet() {
+        TrustedDevicesBottomSheet sheet = new TrustedDevicesBottomSheet();
+        sheet.setOnDeviceSelectedListener(this::openTransferChat);
+        sheet.show(getChildFragmentManager(), "trusted_devices_sheet");
+    }
+
+    private void openTransferChat(String deviceName) {
+        // TransferChatFragment will be wired here in Milestone 5
+        Toast.makeText(
+                requireContext(),
+                "Transfer Chat for " + deviceName + " coming in Milestone 5",
+                Toast.LENGTH_SHORT
+        ).show();
+    }
+
+    private void showFullscreenQrDialog() {
+        if (currentQrBitmap == null) {
+            Toast.makeText(requireContext(), "Server is offline", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        View dialogView = LayoutInflater.from(requireContext())
+                .inflate(R.layout.dialog_qr_fullscreen, null, false);
+        ImageView qrImage = dialogView.findViewById(R.id.fullscreen_qr_image);
+        TextView urlText = dialogView.findViewById(R.id.fullscreen_qr_url);
+        View copyBtn = dialogView.findViewById(R.id.btn_fullscreen_copy);
+        View closeBtn = dialogView.findViewById(R.id.btn_fullscreen_close);
+
+        qrImage.setImageBitmap(currentQrBitmap);
+        urlText.setText(currentServerUrl != null ? currentServerUrl : "Unavailable");
+
+        AlertDialog dialog = new AlertDialog.Builder(requireContext())
+                .setView(dialogView)
+                .create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        }
+
+        copyBtn.setOnClickListener(v -> copyServerLink());
+        closeBtn.setOnClickListener(v -> dialog.dismiss());
+        dialog.show();
+    }
+
+    private void copyServerLink() {
+        String url = currentServerUrl;
+        if (url == null || url.isEmpty() || url.contains("IP Not Found")) {
+            Toast.makeText(requireContext(), "Connect to Wi-Fi or Hotspot first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        ClipboardManager clipboard = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("MyFi Server URL", url));
+            Toast.makeText(requireContext(), "Link copied: " + url, Toast.LENGTH_SHORT).show();
+        }
     }
 
     @Override
@@ -162,6 +318,7 @@ public class SendFragment extends Fragment {
             new PermissionRequester.PermissionCallback() {
                 @Override
                 public void onGranted() {
+                    bleDeviceLabel.setText("BLE · " + resolveBroadcastDeviceName());
                     bleBroadcaster.startBroadcasting();
                     gattServerManager.startServer(() -> currentServerUrl != null ? currentServerUrl : "");
                 }

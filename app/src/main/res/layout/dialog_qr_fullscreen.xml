@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_bento_card"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Scan to Connect"
+        android:textColor="@color/myfi_text_primary"
+        android:textSize="20sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Open this link on any browser on the same Wi-Fi"
+        android:textAlignment="center"
+        android:textColor="@color/myfi_text_secondary"
+        android:textSize="13sp" />
+
+    <FrameLayout
+        android:layout_width="250dp"
+        android:layout_height="250dp"
+        android:layout_marginTop="20dp"
+        android:background="@drawable/bg_bento_card"
+        android:padding="12dp">
+
+        <ImageView
+            android:id="@+id/fullscreen_qr_image"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="QR code"
+            android:scaleType="fitCenter" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/fullscreen_qr_url"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:background="@drawable/bg_pill_muted"
+        android:fontFamily="monospace"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="6dp"
+        android:textColor="@color/myfi_text_primary"
+        android:textSize="13sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_fullscreen_copy"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_marginEnd="10dp"
+            android:layout_weight="1"
+            android:text="Copy Link"
+            android:textAllCaps="false"
+            android:textColor="@color/myfi_text_primary"
+            app:backgroundTint="@color/myfi_surface_muted"
+            app:cornerRadius="23dp"
+            app:icon="@drawable/ic_copy"
+            app:iconSize="18dp"
+            app:iconTint="@color/myfi_text_primary" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_fullscreen_close"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_weight="1"
+            android:text="Done"
+            android:textAllCaps="false"
+            app:backgroundTint="@color/myfi_orange"
+            app:cornerRadius="23dp" />
+    </LinearLayout>
+
+</LinearLayout>
