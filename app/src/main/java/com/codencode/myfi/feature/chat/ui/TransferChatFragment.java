@@ -25,8 +25,10 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.codencode.myfi.R;
 import com.codencode.myfi.core.format.FileSizeFormatter;
+import com.codencode.myfi.feature.history.data.TransferHistoryStore;
+import com.codencode.myfi.feature.history.data.TransferRecord;
 
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 
 public class TransferChatFragment extends Fragment {
@@ -35,6 +37,7 @@ public class TransferChatFragment extends Fragment {
 
     private final Handler progressHandler = new Handler(Looper.getMainLooper());
 
+    private TransferHistoryStore historyStore;
     private RecyclerView chatRecycler;
     private TransferChatAdapter adapter;
     private EditText chatInput;
@@ -80,12 +83,13 @@ public class TransferChatFragment extends Fragment {
         TextView deviceNameText = view.findViewById(R.id.tv_chat_device_name);
         deviceNameText.setText(deviceName);
 
+        historyStore = new TransferHistoryStore(requireContext());
         chatRecycler = view.findViewById(R.id.rv_chat_messages);
         chatInput = view.findViewById(R.id.et_chat_input);
 
         applyBottomDockInsets(view.findViewById(R.id.chat_bottom_dock));
         setupRecyclerView();
-        seedInitialMessages();
+        loadPersistedMessages();
         configureActions(view);
     }
 
@@ -111,30 +115,29 @@ public class TransferChatFragment extends Fragment {
         chatRecycler.setAdapter(adapter);
     }
 
-    private void seedInitialMessages() {
-        // Sample conversation until live two-way WebSocket/HTTP push is wired
-        adapter.setInitialMessages(Arrays.asList(
-                ChatMessage.outgoingFile(
-                        "vacation_photo.jpg",
-                        "4.2 MB · Sent ✓✓",
-                        R.drawable.ic_3d_image,
+    private void loadPersistedMessages() {
+        List<TransferRecord> records = historyStore.getRecordsForPeer(deviceName);
+        List<ChatMessage> loaded = new ArrayList<>();
+        for (TransferRecord record : records) {
+            if (record.kind == TransferRecord.Kind.LINK) {
+                loaded.add(ChatMessage.outgoingText(record.title, "Sent ✓✓"));
+            } else if (record.direction == TransferRecord.Direction.RECEIVED) {
+                loaded.add(ChatMessage.incomingFile(
+                        record.title,
+                        FileSizeFormatter.format(record.sizeBytes) + " · Received",
+                        record.getIconRes()
+                ));
+            } else {
+                loaded.add(ChatMessage.outgoingFile(
+                        record.title,
+                        FileSizeFormatter.format(record.sizeBytes) + " · Sent ✓✓",
+                        record.getIconRes(),
                         100,
                         true
-                ),
-                ChatMessage.outgoingFile(
-                        "demo_clip.mp4",
-                        "18.4 / 24.0 MB · 42 MB/s",
-                        R.drawable.ic_3d_video,
-                        76,
-                        false
-                ),
-                ChatMessage.incomingFile(
-                        "project_brief.pdf",
-                        "1.8 MB · Received from PC",
-                        R.drawable.ic_3d_pdf
-                ),
-                ChatMessage.outgoingText("https://localhost:3000/test", "Copied")
-        ));
+                ));
+            }
+        }
+        adapter.setInitialMessages(loaded);
     }
 
     private void configureActions(View view) {
@@ -164,6 +167,14 @@ public class TransferChatFragment extends Fragment {
             return;
         }
         chatInput.setText("");
+        historyStore.addRecord(
+                text,
+                deviceName,
+                0L,
+                TransferRecord.Direction.SENT,
+                TransferRecord.Kind.LINK,
+                null
+        );
         adapter.addMessage(ChatMessage.outgoingText(text, "Sent ✓✓"));
         scrollToBottom();
     }
@@ -179,6 +190,16 @@ public class TransferChatFragment extends Fragment {
             long sizeBytes = doc != null ? doc.length() : 0L;
             String mimeType = doc != null ? doc.getType() : null;
             String formattedSize = FileSizeFormatter.format(Math.max(0L, sizeBytes));
+            TransferRecord.Kind kind = resolveKindForMime(mimeType);
+
+            historyStore.addRecord(
+                    name,
+                    deviceName,
+                    sizeBytes,
+                    TransferRecord.Direction.SENT,
+                    kind,
+                    uri.toString()
+            );
 
             ChatMessage msg = ChatMessage.outgoingFile(
                     name,
@@ -200,6 +221,15 @@ public class TransferChatFragment extends Fragment {
         DocumentFile folder = DocumentFile.fromTreeUri(requireContext(), folderUri);
         String folderName = folder != null && folder.getName() != null ? folder.getName() : "Shared Folder";
         int itemCount = folder != null ? folder.listFiles().length : 0;
+
+        historyStore.addRecord(
+                folderName,
+                deviceName,
+                0L,
+                TransferRecord.Direction.SENT,
+                TransferRecord.Kind.FILE,
+                folderUri.toString()
+        );
 
         ChatMessage msg = ChatMessage.outgoingFile(
                 folderName,
@@ -237,6 +267,21 @@ public class TransferChatFragment extends Fragment {
             }
         };
         progressHandler.postDelayed(step, 220);
+    }
+
+    private static TransferRecord.Kind resolveKindForMime(@Nullable String mimeType) {
+        if (mimeType != null) {
+            if (mimeType.startsWith("image/")) {
+                return TransferRecord.Kind.IMAGE;
+            }
+            if (mimeType.startsWith("video/")) {
+                return TransferRecord.Kind.VIDEO;
+            }
+            if (mimeType.equals("application/pdf")) {
+                return TransferRecord.Kind.PDF;
+            }
+        }
+        return TransferRecord.Kind.FILE;
     }
 
     @DrawableRes

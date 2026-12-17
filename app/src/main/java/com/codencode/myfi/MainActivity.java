@@ -69,15 +69,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     public void openTransferChat(@NonNull String deviceName) {
+        Fragment active = getSupportFragmentManager().findFragmentByTag(activeTag);
         FragmentTransaction tx = getSupportFragmentManager().beginTransaction();
-        if (homeFragment != null) {
-            tx.hide(homeFragment);
-        }
-        if (historyFragment != null) {
-            tx.hide(historyFragment);
-        }
-        if (settingsFragment != null) {
-            tx.hide(settingsFragment);
+        if (active != null && !active.isHidden()) {
+            tx.hide(active);
         }
         tx.add(R.id.fragment_container, TransferChatFragment.newInstance(deviceName))
                 .addToBackStack("transfer_chat")

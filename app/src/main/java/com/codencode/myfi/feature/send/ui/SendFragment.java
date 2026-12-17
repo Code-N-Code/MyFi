@@ -27,6 +27,7 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.codencode.myfi.MainActivity;
 import com.codencode.myfi.R;
+import com.codencode.myfi.core.format.FileSizeFormatter;
 import com.codencode.myfi.core.permission.PermissionRequester;
 import com.codencode.myfi.core.storage.MyFiPreferences;
 import com.codencode.myfi.feature.discovery.broadcast.BleDeviceBroadcaster;
@@ -35,6 +36,8 @@ import com.codencode.myfi.feature.discovery.data.TrustedDevicesStore;
 import com.codencode.myfi.feature.discovery.gatt.BleGattServerManager;
 import com.codencode.myfi.feature.discovery.gatt.GattServerManager;
 import com.codencode.myfi.feature.discovery.util.BlePermissionHelper;
+import com.codencode.myfi.feature.history.data.TransferHistoryStore;
+import com.codencode.myfi.feature.history.data.TransferRecord;
 import com.codencode.myfi.feature.send.domain.ShareSession;
 import com.codencode.myfi.feature.send.domain.TransferProgress;
 import com.google.android.material.button.MaterialButton;
@@ -56,6 +59,7 @@ public class SendFragment extends Fragment {
     private TextView bleDeviceLabel;
     private TextView serverIpPillText;
     private ImageView qrCodeView;
+    private TextView todayStatsText;
     private TextView saveLocationText;
     private TextView activityTitleText;
     private TextView activitySubtitleText;
@@ -70,6 +74,7 @@ public class SendFragment extends Fragment {
     private PermissionRequester permissionRequester;
     private MyFiPreferences preferences;
     private TrustedDevicesStore trustedDevicesStore;
+    private TransferHistoryStore historyStore;
     private boolean serverRunning;
     private volatile String currentServerUrl;
     @Nullable
@@ -84,6 +89,7 @@ public class SendFragment extends Fragment {
         super.onCreate(savedInstanceState);
         preferences = new MyFiPreferences(requireContext());
         trustedDevicesStore = new TrustedDevicesStore(requireContext());
+        historyStore = new TransferHistoryStore(requireContext());
         bleBroadcaster = new BleDeviceBroadcaster(requireContext());
         gattServerManager = new BleGattServerManager(requireContext());
         gattServerManager.setClientConnectedListener((deviceId, deviceName) -> {
@@ -104,6 +110,7 @@ public class SendFragment extends Fragment {
         configureActions(view);
         populateDeviceAndStorageInfo();
         refreshTrustedDevicesCard();
+        refreshHistorySummary();
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
         viewModel.onScreenStarted();
     }
@@ -117,6 +124,7 @@ public class SendFragment extends Fragment {
         bleDeviceLabel = view.findViewById(R.id.tv_ble_device_label);
         serverIpPillText = view.findViewById(R.id.tv_server_ip_pill);
         qrCodeView = view.findViewById(R.id.imgQRCode);
+        todayStatsText = view.findViewById(R.id.tv_today_stats);
         saveLocationText = view.findViewById(R.id.tv_save_location);
         activityTitleText = view.findViewById(R.id.tv_activity_title);
         activitySubtitleText = view.findViewById(R.id.tv_activity_subtitle);
@@ -183,11 +191,7 @@ public class SendFragment extends Fragment {
     private void renderTransfer(@Nullable TransferProgress progress) {
         if (progress == null) {
             transferProgressBar.setVisibility(View.GONE);
-            activityTitleText.setText("Recent Activity");
-            activitySubtitleText.setText("vacation_photo.jpg · 4.2 MB · Danis-PC");
-            activityBadgeText.setBackgroundResource(R.drawable.bg_pill_green);
-            activityBadgeText.setTextColor(ContextCompat.getColor(requireContext(), R.color.myfi_green_text));
-            activityBadgeText.setText("Sent");
+            refreshHistorySummary();
             return;
         }
 
@@ -198,6 +202,37 @@ public class SendFragment extends Fragment {
         activityBadgeText.setBackgroundResource(R.drawable.bg_pill_orange);
         activityBadgeText.setTextColor(ContextCompat.getColor(requireContext(), R.color.myfi_orange));
         activityBadgeText.setText(progress.getPercentage() + "%");
+    }
+
+    private void refreshHistorySummary() {
+        if (!isAdded() || historyStore == null) {
+            return;
+        }
+
+        TransferHistoryStore.TodayStats stats = historyStore.getTodayStats();
+        todayStatsText.setText(stats.count + " files · " + FileSizeFormatter.format(stats.totalBytes));
+
+        TransferRecord latest = historyStore.getLatestRecord();
+        if (latest == null) {
+            activityTitleText.setText("Recent Activity");
+            activitySubtitleText.setText("No transfers recorded yet");
+            activityBadgeText.setBackgroundResource(R.drawable.bg_pill_muted);
+            activityBadgeText.setTextColor(ContextCompat.getColor(requireContext(), R.color.myfi_text_secondary));
+            activityBadgeText.setText("Idle");
+            return;
+        }
+
+        activityTitleText.setText("Recent Activity");
+        activitySubtitleText.setText(latest.formatCompactSummary());
+        if (latest.direction == TransferRecord.Direction.RECEIVED) {
+            activityBadgeText.setBackgroundResource(R.drawable.bg_pill_orange);
+            activityBadgeText.setTextColor(ContextCompat.getColor(requireContext(), R.color.myfi_orange));
+            activityBadgeText.setText("Received");
+        } else {
+            activityBadgeText.setBackgroundResource(R.drawable.bg_pill_green);
+            activityBadgeText.setTextColor(ContextCompat.getColor(requireContext(), R.color.myfi_green_text));
+            activityBadgeText.setText("Sent");
+        }
     }
 
     private void renderServerState(ShareSession session) {
@@ -340,14 +375,20 @@ public class SendFragment extends Fragment {
     @Override
     public void onHiddenChanged(boolean hidden) {
         super.onHiddenChanged(hidden);
-        if (!hidden && serverRunning) {
-            bleDeviceLabel.setText("BLE · " + preferences.getDeviceName());
+        if (!hidden) {
+            refreshTrustedDevicesCard();
+            refreshHistorySummary();
+            if (serverRunning) {
+                bleDeviceLabel.setText("BLE · " + preferences.getDeviceName());
+            }
         }
     }
 
     @Override
     public void onResume() {
         super.onResume();
+        refreshTrustedDevicesCard();
+        refreshHistorySummary();
         if (serverRunning) {
             bleDeviceLabel.setText("BLE · " + preferences.getDeviceName());
             startBleIfPermitted();

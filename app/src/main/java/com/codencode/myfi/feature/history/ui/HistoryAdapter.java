@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.codencode.myfi.R;
+import com.codencode.myfi.feature.history.data.TransferRecord;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,7 +21,7 @@ import java.util.List;
 public class HistoryAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     public interface OnActionClickListener {
-        void onActionClick(@NonNull HistoryItem item);
+        void onActionClick(@NonNull TransferRecord record);
     }
 
     private static final int TYPE_SECTION = 0;
@@ -33,15 +34,17 @@ public class HistoryAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         this.actionListener = actionListener;
     }
 
-    public void submitItems(@NonNull List<HistoryItem> items) {
+    public void submitRecords(@NonNull List<TransferRecord> records) {
         rows.clear();
+        long now = System.currentTimeMillis();
         String currentSection = null;
-        for (HistoryItem item : items) {
-            if (!item.section.equals(currentSection)) {
-                currentSection = item.section;
+        for (TransferRecord record : records) {
+            String section = record.formatSection(now);
+            if (!section.equals(currentSection)) {
+                currentSection = section;
                 rows.add(currentSection);
             }
-            rows.add(item);
+            rows.add(record);
         }
         notifyDataSetChanged();
     }
@@ -70,24 +73,26 @@ public class HistoryAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             return;
         }
 
-        HistoryItem item = (HistoryItem) rows.get(position);
+        TransferRecord record = (TransferRecord) rows.get(position);
         EntryViewHolder entryHolder = (EntryViewHolder) holder;
         Context context = entryHolder.itemView.getContext();
 
-        entryHolder.title.setText(item.title);
-        entryHolder.subtitle.setText(item.subtitle);
-        entryHolder.icon.setImageResource(item.iconRes);
+        entryHolder.title.setText(record.title);
+        entryHolder.subtitle.setText(record.formatSubtitle());
+        entryHolder.icon.setImageResource(record.getIconRes());
 
-        boolean isPeachIcon = item.kind == HistoryItem.Kind.IMAGE || item.kind == HistoryItem.Kind.PDF;
+        boolean isPeachIcon = record.kind == TransferRecord.Kind.IMAGE
+                || record.kind == TransferRecord.Kind.PDF
+                || record.kind == TransferRecord.Kind.FILE;
         entryHolder.iconContainer.setBackgroundResource(
                 isPeachIcon ? R.drawable.bg_bento_card_peach : R.drawable.bg_pill_muted
         );
 
-        if (item.kind == HistoryItem.Kind.LINK) {
+        if (record.kind == TransferRecord.Kind.LINK) {
             entryHolder.action.setText("Copy");
             entryHolder.action.setBackgroundResource(R.drawable.bg_pill_muted);
             entryHolder.action.setTextColor(ContextCompat.getColor(context, R.color.myfi_text_primary));
-        } else if (item.direction == HistoryItem.Direction.RECEIVED) {
+        } else if (record.direction == TransferRecord.Direction.RECEIVED) {
             entryHolder.action.setText("Open");
             entryHolder.action.setBackgroundResource(R.drawable.bg_pill_muted);
             entryHolder.action.setTextColor(ContextCompat.getColor(context, R.color.myfi_text_primary));
@@ -97,7 +102,7 @@ public class HistoryAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             entryHolder.action.setTextColor(ContextCompat.getColor(context, R.color.myfi_green_text));
         }
 
-        entryHolder.action.setOnClickListener(v -> actionListener.onActionClick(item));
+        entryHolder.action.setOnClickListener(v -> actionListener.onActionClick(record));
     }
 
     @Override

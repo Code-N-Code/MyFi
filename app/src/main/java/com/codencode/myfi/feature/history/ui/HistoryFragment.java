@@ -21,6 +21,8 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.codencode.myfi.R;
 import com.codencode.myfi.core.format.FileSizeFormatter;
+import com.codencode.myfi.feature.history.data.TransferHistoryStore;
+import com.codencode.myfi.feature.history.data.TransferRecord;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -34,7 +36,8 @@ public class HistoryFragment extends Fragment {
         RECEIVED
     }
 
-    private final List<HistoryItem> allItems = new ArrayList<>();
+    private final List<TransferRecord> allRecords = new ArrayList<>();
+    private TransferHistoryStore historyStore;
     private HistoryAdapter adapter;
     private FilterMode activeFilter = FilterMode.ALL;
     private String searchQuery = "";
@@ -56,11 +59,27 @@ public class HistoryFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
+        historyStore = new TransferHistoryStore(requireContext());
         bindViews(view);
-        seedPlaceholderItems();
         setupRecyclerView(view);
         configureActions(view);
-        applyFilter();
+        reloadHistory();
+    }
+
+    @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden && historyStore != null) {
+            reloadHistory();
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (historyStore != null) {
+            reloadHistory();
+        }
     }
 
     private void bindViews(View view) {
@@ -72,46 +91,6 @@ public class HistoryFragment extends Fragment {
         summaryText = view.findViewById(R.id.tv_history_summary);
         syncText = view.findViewById(R.id.tv_history_sync);
         emptyText = view.findViewById(R.id.tv_history_empty);
-    }
-
-    private void seedPlaceholderItems() {
-        allItems.clear();
-        allItems.add(new HistoryItem(
-                "vacation_photo.jpg",
-                "4.2 MB · Sent to Danis-PC · 9:14 PM",
-                "TODAY",
-                4_404_019L,
-                HistoryItem.Direction.SENT,
-                HistoryItem.Kind.IMAGE,
-                R.drawable.ic_3d_image
-        ));
-        allItems.add(new HistoryItem(
-                "project_brief.pdf",
-                "1.8 MB · Received · Danis-PC · 8:40 PM",
-                "TODAY",
-                1_887_436L,
-                HistoryItem.Direction.RECEIVED,
-                HistoryItem.Kind.PDF,
-                R.drawable.ic_3d_pdf
-        ));
-        allItems.add(new HistoryItem(
-                "demo_clip.mp4",
-                "24.00 MB · Sent to Work-Laptop · 5:12 PM",
-                "TODAY",
-                25_165_824L,
-                HistoryItem.Direction.SENT,
-                HistoryItem.Kind.VIDEO,
-                R.drawable.ic_3d_video
-        ));
-        allItems.add(new HistoryItem(
-                "https://localhost:3000/test",
-                "Text Snippet · Browser QR · Yesterday",
-                "YESTERDAY",
-                0L,
-                HistoryItem.Direction.SENT,
-                HistoryItem.Kind.LINK,
-                R.drawable.ic_3d_link
-        ));
     }
 
     private void setupRecyclerView(View view) {
@@ -146,6 +125,12 @@ public class HistoryFragment extends Fragment {
         });
     }
 
+    private void reloadHistory() {
+        allRecords.clear();
+        allRecords.addAll(historyStore.getAllRecords());
+        applyFilter();
+    }
+
     private void toggleSearch() {
         boolean showing = searchBox.getVisibility() == View.VISIBLE;
         if (showing) {
@@ -174,54 +159,58 @@ public class HistoryFragment extends Fragment {
     }
 
     private void applyFilter() {
-        List<HistoryItem> filtered = new ArrayList<>();
+        List<TransferRecord> filtered = new ArrayList<>();
         long totalBytes = 0;
 
-        for (HistoryItem item : allItems) {
-            if (activeFilter == FilterMode.SENT && item.direction != HistoryItem.Direction.SENT) {
+        for (TransferRecord record : allRecords) {
+            if (activeFilter == FilterMode.SENT && record.direction != TransferRecord.Direction.SENT) {
                 continue;
             }
-            if (activeFilter == FilterMode.RECEIVED && item.direction != HistoryItem.Direction.RECEIVED) {
+            if (activeFilter == FilterMode.RECEIVED && record.direction != TransferRecord.Direction.RECEIVED) {
                 continue;
             }
             if (!searchQuery.isEmpty()
-                    && !item.title.toLowerCase(Locale.ROOT).contains(searchQuery)
-                    && !item.subtitle.toLowerCase(Locale.ROOT).contains(searchQuery)) {
+                    && !record.title.toLowerCase(Locale.ROOT).contains(searchQuery)
+                    && !record.peerName.toLowerCase(Locale.ROOT).contains(searchQuery)) {
                 continue;
             }
-            filtered.add(item);
-            totalBytes += item.sizeBytes;
+            filtered.add(record);
+            totalBytes += record.sizeBytes;
         }
 
-        adapter.submitItems(filtered);
+        adapter.submitRecords(filtered);
         emptyText.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
 
         String formattedSize = FileSizeFormatter.format(totalBytes);
         summaryText.setText(filtered.size() + " Items · " + formattedSize + " Total");
-        syncText.setText(allItems.isEmpty()
-                ? "History cleared"
-                : "Last sync with Danis-PC · Today");
+
+        if (allRecords.isEmpty()) {
+            syncText.setText("No transfers recorded yet");
+        } else {
+            TransferRecord latest = allRecords.get(0);
+            syncText.setText("Last activity with " + latest.peerName);
+        }
     }
 
-    private void handleItemAction(@NonNull HistoryItem item) {
-        if (item.kind == HistoryItem.Kind.LINK) {
+    private void handleItemAction(@NonNull TransferRecord record) {
+        if (record.kind == TransferRecord.Kind.LINK) {
             ClipboardManager clipboard = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboard != null) {
-                clipboard.setPrimaryClip(ClipData.newPlainText("MyFi Link", item.title));
-                Toast.makeText(requireContext(), "Copied: " + item.title, Toast.LENGTH_SHORT).show();
+                clipboard.setPrimaryClip(ClipData.newPlainText("MyFi Link", record.title));
+                Toast.makeText(requireContext(), "Copied: " + record.title, Toast.LENGTH_SHORT).show();
             }
             return;
         }
 
-        if (item.direction == HistoryItem.Direction.RECEIVED) {
-            Toast.makeText(requireContext(), "Opening " + item.title + "...", Toast.LENGTH_SHORT).show();
+        if (record.direction == TransferRecord.Direction.RECEIVED) {
+            Toast.makeText(requireContext(), "Opening " + record.title + "...", Toast.LENGTH_SHORT).show();
         } else {
-            Toast.makeText(requireContext(), item.title + " already sent", Toast.LENGTH_SHORT).show();
+            Toast.makeText(requireContext(), record.title + " already sent", Toast.LENGTH_SHORT).show();
         }
     }
 
     private void confirmClearHistory() {
-        if (allItems.isEmpty()) {
+        if (allRecords.isEmpty()) {
             return;
         }
 
@@ -229,8 +218,8 @@ public class HistoryFragment extends Fragment {
                 .setTitle("Clear History")
                 .setMessage("Remove all transfer history entries?")
                 .setPositiveButton("Clear", (dialog, which) -> {
-                    allItems.clear();
-                    applyFilter();
+                    historyStore.clearAll();
+                    reloadHistory();
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
