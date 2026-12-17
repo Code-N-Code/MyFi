@@ -32,7 +32,7 @@ public final class ShareRouteRegistry {
         routes.put("/api/chat/message", new ChatMessageEndpoint(chatEventChannel));
         routes.put("/download", new LegacyDownloadEndpoint(context, sharedFiles));
         routes.put("/get-file", new FileDownloadEndpoint(context, sharedFiles, progressListener));
-        routes.put("/upload", new FileUploadEndpoint(incomingFiles, chatEventChannel));
+        routes.put("/upload", new FileUploadEndpoint(incomingFiles, chatEventChannel, progressListener));
         return routes;
     }
 }

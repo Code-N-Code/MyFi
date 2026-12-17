@@ -2,16 +2,19 @@ package com.codencode.myfi.feature.receive.server;
 
 import static fi.iki.elonen.NanoHTTPD.newFixedLengthResponse;
 
+import com.codencode.myfi.core.format.FileSizeFormatter;
 import com.codencode.myfi.core.format.JsonWriter;
 import com.codencode.myfi.core.http.HttpEndpoint;
 import com.codencode.myfi.feature.chat.server.ChatEventChannel;
 import com.codencode.myfi.feature.receive.data.IncomingFileRepository;
 import com.codencode.myfi.feature.receive.domain.IncomingFile;
 import com.codencode.myfi.feature.receive.domain.ReceiveResult;
+import com.codencode.myfi.feature.send.server.ShareServerEventListener;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -19,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
@@ -43,14 +47,24 @@ public final class FileUploadEndpoint implements HttpEndpoint {
 
     private final IncomingFileRepository incomingFiles;
     private final ChatEventChannel chatEventChannel;
+    private final ShareServerEventListener progressListener;
 
     public FileUploadEndpoint(IncomingFileRepository incomingFiles) {
-        this(incomingFiles, null);
+        this(incomingFiles, null, null);
     }
 
     public FileUploadEndpoint(IncomingFileRepository incomingFiles, ChatEventChannel chatEventChannel) {
+        this(incomingFiles, chatEventChannel, null);
+    }
+
+    public FileUploadEndpoint(
+            IncomingFileRepository incomingFiles,
+            ChatEventChannel chatEventChannel,
+            ShareServerEventListener progressListener
+    ) {
         this.incomingFiles = incomingFiles;
         this.chatEventChannel = chatEventChannel;
+        this.progressListener = progressListener;
     }
 
     @Override
@@ -92,7 +106,13 @@ public final class FileUploadEndpoint implements HttpEndpoint {
             return error(Status.BAD_REQUEST, "Missing or invalid multipart boundary");
         }
 
+        String peerHeader = headers.get("x-myfi-peer");
+        String peerName = peerHeader != null && !peerHeader.trim().isEmpty()
+                ? peerHeader.trim() : "Desktop";
+        long hintedFileSize = parsePositiveLong(headers.get("x-myfi-file-size"));
+
         List<StagedFile> stagedFiles = new ArrayList<>();
+        StagedFile inFlightFile = null;
         try {
             // NanoHTTPD's multipart parser maps the whole request into a ByteBuffer, which
             // cannot handle uploads above 2 GiB. Read the body in bounded chunks instead.
@@ -116,11 +136,29 @@ public final class FileUploadEndpoint implements HttpEndpoint {
                     return error(Status.BAD_REQUEST, "Upload each file in a multipart field named files");
                 }
 
+                String uploadId = UUID.randomUUID().toString();
+                String mimeType = inferMimeType(fileName);
+                long expectedBytes = hintedFileSize > 0
+                        ? hintedFileSize
+                        : Math.max(1L, requestSize - body.getCount());
+
                 File temporaryFile = File.createTempFile("myfi-upload-", ".tmp");
-                stagedFiles.add(new StagedFile(fileName, temporaryFile));
-                try (OutputStream output = new FileOutputStream(temporaryFile)) {
+                inFlightFile = new StagedFile(uploadId, fileName, mimeType, expectedBytes, temporaryFile);
+                stagedFiles.add(inFlightFile);
+
+                if (progressListener != null) {
+                    progressListener.onUploadStarted(uploadId, peerName, fileName, expectedBytes, mimeType);
+                }
+
+                try (OutputStream output = new ProgressTrackingOutputStream(
+                        new FileOutputStream(temporaryFile),
+                        uploadId,
+                        expectedBytes,
+                        progressListener
+                )) {
                     fileBytes += multipart.readBodyData(output);
                 }
+                inFlightFile = null;
                 if (fileBytes > MAX_UPLOAD_BYTES) {
                     return uploadTooLarge();
                 }
@@ -137,11 +175,11 @@ public final class FileUploadEndpoint implements HttpEndpoint {
                     return error(Status.BAD_REQUEST, "The upload ended before the request was complete");
                 }
             }
-            String peerHeader = headers.get("x-myfi-peer");
-            String peerName = peerHeader != null && !peerHeader.trim().isEmpty()
-                    ? peerHeader.trim() : "Desktop";
             return results(stagedFiles, peerName);
         } catch (IOException exception) {
+            if (inFlightFile != null && progressListener != null) {
+                progressListener.onUploadCompleted(inFlightFile.uploadId, inFlightFile.name, 0L, inFlightFile.mimeType, false);
+            }
             return error(Status.BAD_REQUEST, "Could not read or stage the multipart upload");
         } finally {
             for (StagedFile file : stagedFiles) {
@@ -179,24 +217,44 @@ public final class FileUploadEndpoint implements HttpEndpoint {
                     .field("originalFileName", result.getOriginalFileName())
                     .field("success", result.isSuccess());
             if (result.isSuccess()) {
-                uploads.field("savedFileName", result.getSavedFileName());
+                String savedName = result.getSavedFileName();
+                String mimeType = inferMimeType(savedName);
+                uploads.field("savedFileName", savedName);
+                if (progressListener != null) {
+                    progressListener.onUploadCompleted(file.uploadId, savedName, sizeBytes, mimeType, true);
+                }
                 if (chatEventChannel != null) {
-                    String savedName = result.getSavedFileName();
                     chatEventChannel.publishFileReceived(
                             "DESKTOP",
                             peerName,
                             savedName,
                             sizeBytes,
-                            inferMimeType(savedName),
-                            result.getSavedUri()
+                            mimeType,
+                            result.getSavedUri(),
+                            file.uploadId
                     );
                 }
             } else {
                 uploads.field("error", result.getErrorMessage());
+                if (progressListener != null) {
+                    progressListener.onUploadCompleted(file.uploadId, file.name, sizeBytes, file.mimeType, false);
+                }
             }
             uploads.endObject();
         }
         return newFixedLengthResponse(Status.OK, JSON, "{\"uploads\":" + uploads.endArray() + "}");
+    }
+
+    private static long parsePositiveLong(String header) {
+        if (header == null || header.trim().isEmpty()) {
+            return -1L;
+        }
+        try {
+            long value = Long.parseLong(header.trim());
+            return value > 0L ? value : -1L;
+        } catch (NumberFormatException ignored) {
+            return -1L;
+        }
     }
 
     private static String inferMimeType(String fileName) {
@@ -269,12 +327,71 @@ public final class FileUploadEndpoint implements HttpEndpoint {
         return response;
     }
 
+    private static final class ProgressTrackingOutputStream extends FilterOutputStream {
+        private static final long NOTIFY_INTERVAL_MS = 250L;
+
+        private final String uploadId;
+        private final long expectedBytes;
+        private final ShareServerEventListener listener;
+        private long bytesWritten;
+        private long lastNotifyTimeMs;
+        private long lastNotifyBytes;
+
+        private ProgressTrackingOutputStream(
+                OutputStream out,
+                String uploadId,
+                long expectedBytes,
+                ShareServerEventListener listener
+        ) {
+            super(out);
+            this.uploadId = uploadId;
+            this.expectedBytes = expectedBytes;
+            this.listener = listener;
+            this.lastNotifyTimeMs = System.currentTimeMillis();
+        }
+
+        @Override
+        public void write(int b) throws IOException {
+            out.write(b);
+            onBytesWritten(1);
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) throws IOException {
+            out.write(b, off, len);
+            onBytesWritten(len);
+        }
+
+        private void onBytesWritten(int count) {
+            bytesWritten += count;
+            if (listener == null || expectedBytes <= 0L) {
+                return;
+            }
+            long now = System.currentTimeMillis();
+            long elapsed = now - lastNotifyTimeMs;
+            if (elapsed >= NOTIFY_INTERVAL_MS) {
+                int percent = (int) Math.min(99L, (bytesWritten * 100L) / expectedBytes);
+                double bytesPerSec = (bytesWritten - lastNotifyBytes) / (Math.max(1L, elapsed) / 1000.0);
+                String speed = FileSizeFormatter.format((long) bytesPerSec) + "/s";
+                lastNotifyTimeMs = now;
+                lastNotifyBytes = bytesWritten;
+                listener.onUploadProgress(uploadId, percent, bytesWritten, expectedBytes, speed);
+            }
+        }
+    }
+
     private static final class StagedFile {
+        private final String uploadId;
         private final String name;
+        private final String mimeType;
+        private final long expectedBytes;
         private final File data;
 
-        private StagedFile(String name, File data) {
+        private StagedFile(String uploadId, String name, String mimeType, long expectedBytes, File data) {
+            this.uploadId = uploadId;
             this.name = name;
+            this.mimeType = mimeType;
+            this.expectedBytes = expectedBytes;
             this.data = data;
         }
     }

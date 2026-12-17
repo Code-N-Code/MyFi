@@ -46,7 +46,17 @@ public final class ChatMessage {
     }
 
     public static ChatMessage incomingFile(String fileName, String subtitle, @DrawableRes int iconRes) {
-        return new ChatMessage(Type.INCOMING_FILE, fileName, subtitle, iconRes, 100, true);
+        return incomingFile(fileName, subtitle, iconRes, 100, true);
+    }
+
+    public static ChatMessage incomingFile(
+            String fileName,
+            String subtitle,
+            @DrawableRes int iconRes,
+            int progress,
+            boolean completed
+    ) {
+        return new ChatMessage(Type.INCOMING_FILE, fileName, subtitle, iconRes, progress, completed);
     }
 
     public static ChatMessage outgoingText(String text, String badge) {

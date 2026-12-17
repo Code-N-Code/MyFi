@@ -35,8 +35,10 @@ import com.codencode.myfi.feature.send.ui.SendViewModel;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class TransferChatFragment extends Fragment {
 
@@ -44,6 +46,8 @@ public class TransferChatFragment extends Fragment {
 
     private final Handler progressHandler = new Handler(Looper.getMainLooper());
     private final Map<Integer, OutgoingFileEntry> activeOutgoingFiles = new HashMap<>();
+    private final Map<String, FileCardEntry> activeIncomingUploads = new HashMap<>();
+    private final Set<String> completedUploadIds = new HashSet<>();
 
     private TransferHistoryStore historyStore;
     private SendViewModel sendViewModel;
@@ -59,6 +63,16 @@ public class TransferChatFragment extends Fragment {
         final String formattedSize;
 
         OutgoingFileEntry(ChatMessage message, String formattedSize) {
+            this.message = message;
+            this.formattedSize = formattedSize;
+        }
+    }
+
+    private static final class FileCardEntry {
+        final ChatMessage message;
+        final String formattedSize;
+
+        FileCardEntry(ChatMessage message, String formattedSize) {
             this.message = message;
             this.formattedSize = formattedSize;
         }
@@ -114,8 +128,10 @@ public class TransferChatFragment extends Fragment {
         setupRecyclerView();
         long initialSeq = chatEventChannel.getLatestSeq();
         loadPersistedMessages();
+        seedActiveIncomingUploads();
         subscribeToLiveEvents(initialSeq);
         observeFileTransferProgress();
+        observeIncomingUploadProgress();
         configureActions(view);
     }
 
@@ -208,6 +224,11 @@ public class TransferChatFragment extends Fragment {
                     adapter.addMessage(ChatMessage.incomingText(event.text, "Received"));
                     scrollToBottom();
                 } else if (event.type == ChatEvent.Type.FILE_RECEIVED) {
+                    if (!event.uploadId.isEmpty()
+                            && (activeIncomingUploads.containsKey(event.uploadId)
+                            || completedUploadIds.contains(event.uploadId))) {
+                        return;
+                    }
                     adapter.addMessage(ChatMessage.incomingFile(
                             event.fileName,
                             FileSizeFormatter.format(event.sizeBytes) + " · Received",
@@ -220,14 +241,18 @@ public class TransferChatFragment extends Fragment {
         chatEventChannel.addListener(chatEventListener);
     }
 
-    private boolean isEventForThisChat(@NonNull ChatEvent event) {
-        if (event.peerName == null || event.peerName.trim().isEmpty()) {
+    private boolean isPeerMatch(@Nullable String peerName) {
+        if (peerName == null || peerName.trim().isEmpty()) {
             return true;
         }
-        String peer = event.peerName.trim();
+        String peer = peerName.trim();
         return peer.equalsIgnoreCase(deviceName)
                 || "Desktop".equalsIgnoreCase(peer)
                 || "All".equalsIgnoreCase(peer);
+    }
+
+    private boolean isEventForThisChat(@NonNull ChatEvent event) {
+        return isPeerMatch(event.peerName);
     }
 
     private void sendTextMessage() {
@@ -274,6 +299,82 @@ public class TransferChatFragment extends Fragment {
             }
             adapter.notifyItemChanged(idx);
         });
+    }
+
+    private void seedActiveIncomingUploads() {
+        for (SendViewModel.IncomingUploadUpdate active : sendViewModel.getActiveIncomingUploads()) {
+            handleIncomingUploadUpdate(active);
+        }
+    }
+
+    private void observeIncomingUploadProgress() {
+        sendViewModel.getIncomingUploadUpdates().observe(getViewLifecycleOwner(), update -> {
+            if (update != null) {
+                handleIncomingUploadUpdate(update);
+            }
+        });
+    }
+
+    private void handleIncomingUploadUpdate(@NonNull SendViewModel.IncomingUploadUpdate update) {
+        if (!isPeerMatch(update.peerName)) {
+            return;
+        }
+
+        if (update.stage == SendViewModel.IncomingUploadUpdate.Stage.STARTED) {
+            if (activeIncomingUploads.containsKey(update.uploadId)) {
+                return;
+            }
+            String formattedSize = FileSizeFormatter.format(Math.max(0L, update.totalBytes));
+            ChatMessage msg = ChatMessage.incomingFile(
+                    update.fileName,
+                    formattedSize + " · Receiving...",
+                    resolveIconForMime(update.mimeType),
+                    update.percentage,
+                    false
+            );
+            activeIncomingUploads.put(update.uploadId, new FileCardEntry(msg, formattedSize));
+            adapter.addMessage(msg);
+            scrollToBottom();
+            return;
+        }
+
+        FileCardEntry entry = activeIncomingUploads.get(update.uploadId);
+        if (update.stage == SendViewModel.IncomingUploadUpdate.Stage.PROGRESS) {
+            if (entry == null) {
+                return;
+            }
+            int idx = adapter.indexOf(entry.message);
+            if (idx < 0) {
+                return;
+            }
+            entry.message.progress = update.percentage;
+            entry.message.subtitle = update.speed != null && !update.speed.isEmpty()
+                    ? entry.formattedSize + " · " + update.percentage + "% · " + update.speed
+                    : entry.formattedSize + " · " + update.percentage + "%";
+            adapter.notifyItemChanged(idx);
+            return;
+        }
+
+        if (update.stage == SendViewModel.IncomingUploadUpdate.Stage.COMPLETED) {
+            completedUploadIds.add(update.uploadId);
+            activeIncomingUploads.remove(update.uploadId);
+            if (entry == null) {
+                return;
+            }
+            int idx = adapter.indexOf(entry.message);
+            if (idx < 0) {
+                return;
+            }
+            String finalSize = update.totalBytes > 0L
+                    ? FileSizeFormatter.format(update.totalBytes)
+                    : entry.formattedSize;
+            entry.message.progress = 100;
+            entry.message.completed = true;
+            entry.message.subtitle = update.success
+                    ? finalSize + " · Received"
+                    : finalSize + " · Failed";
+            adapter.notifyItemChanged(idx);
+        }
     }
 
     private void onFilesPicked(@Nullable List<Uri> uris) {
@@ -377,6 +478,8 @@ public class TransferChatFragment extends Fragment {
             chatEventListener = null;
         }
         activeOutgoingFiles.clear();
+        activeIncomingUploads.clear();
+        completedUploadIds.clear();
         progressHandler.removeCallbacksAndMessages(null);
         super.onDestroyView();
     }

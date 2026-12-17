@@ -54,6 +54,30 @@ public class ShareServer extends NanoHTTPD {
                     public void onFileDownloadProgress(int fileId, int percentage, String speed) {
                         notifyFileDownloadProgress(fileId, percentage, speed);
                     }
+
+                    @Override
+                    public void onUploadStarted(String uploadId, String peerName, String fileName, long totalBytes, String mimeType) {
+                        ShareServerEventListener listener = eventListener;
+                        if (listener != null) {
+                            listener.onUploadStarted(uploadId, peerName, fileName, totalBytes, mimeType);
+                        }
+                    }
+
+                    @Override
+                    public void onUploadProgress(String uploadId, int percentage, long bytesRead, long totalBytes, String speed) {
+                        ShareServerEventListener listener = eventListener;
+                        if (listener != null) {
+                            listener.onUploadProgress(uploadId, percentage, bytesRead, totalBytes, speed);
+                        }
+                    }
+
+                    @Override
+                    public void onUploadCompleted(String uploadId, String fileName, long sizeBytes, String mimeType, boolean success) {
+                        ShareServerEventListener listener = eventListener;
+                        if (listener != null) {
+                            listener.onUploadCompleted(uploadId, fileName, sizeBytes, mimeType, success);
+                        }
+                    }
                 },
                 incomingFiles,
                 chatEventChannel

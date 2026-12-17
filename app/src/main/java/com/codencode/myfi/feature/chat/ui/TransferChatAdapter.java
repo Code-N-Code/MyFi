@@ -99,7 +99,16 @@ public class TransferChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             inHolder.icon.setImageResource(msg.iconRes);
             inHolder.title.setText(msg.title);
             inHolder.subtitle.setText(msg.subtitle);
-            inHolder.openButton.setOnClickListener(v -> openListener.onOpenClicked(msg));
+            if (msg.completed) {
+                inHolder.progressRow.setVisibility(View.GONE);
+                inHolder.openButton.setVisibility(View.VISIBLE);
+                inHolder.openButton.setOnClickListener(v -> openListener.onOpenClicked(msg));
+            } else {
+                inHolder.progressRow.setVisibility(View.VISIBLE);
+                inHolder.openButton.setVisibility(View.GONE);
+                inHolder.progressBar.setProgress(msg.progress);
+                inHolder.percentText.setText(msg.progress + "%");
+            }
         } else if (holder instanceof OutgoingTextHolder) {
             OutgoingTextHolder textHolder = (OutgoingTextHolder) holder;
             textHolder.text.setText(msg.title);
@@ -140,6 +149,9 @@ public class TransferChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         final TextView title;
         final TextView subtitle;
         final TextView openButton;
+        final View progressRow;
+        final ProgressBar progressBar;
+        final TextView percentText;
 
         IncomingFileHolder(@NonNull View itemView) {
             super(itemView);
@@ -147,6 +159,9 @@ public class TransferChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             title = itemView.findViewById(R.id.tv_chat_in_title);
             subtitle = itemView.findViewById(R.id.tv_chat_in_subtitle);
             openButton = itemView.findViewById(R.id.btn_chat_in_open);
+            progressRow = itemView.findViewById(R.id.chat_in_progress_row);
+            progressBar = itemView.findViewById(R.id.pb_chat_in_progress);
+            percentText = itemView.findViewById(R.id.tv_chat_in_percent);
         }
     }
 

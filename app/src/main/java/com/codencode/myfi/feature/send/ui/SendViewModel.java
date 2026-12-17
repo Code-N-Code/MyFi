@@ -3,6 +3,8 @@ package com.codencode.myfi.feature.send.ui;
 import android.app.Application;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -23,6 +25,10 @@ import com.codencode.myfi.feature.send.domain.TransferProgress;
 import com.codencode.myfi.feature.send.server.ShareServerEventListener;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 public class SendViewModel extends AndroidViewModel {
     private static final String READY_STATUS = "Server: Online (Ready to Share)";
@@ -41,12 +47,55 @@ public class SendViewModel extends AndroidViewModel {
         }
     }
 
+    public static final class IncomingUploadUpdate {
+        public enum Stage {
+            STARTED,
+            PROGRESS,
+            COMPLETED
+        }
+
+        public final Stage stage;
+        public final String uploadId;
+        public final String peerName;
+        public final String fileName;
+        public final long totalBytes;
+        public final String mimeType;
+        public final int percentage;
+        public final String speed;
+        public final boolean success;
+
+        public IncomingUploadUpdate(
+                Stage stage,
+                String uploadId,
+                String peerName,
+                String fileName,
+                long totalBytes,
+                String mimeType,
+                int percentage,
+                String speed,
+                boolean success
+        ) {
+            this.stage = stage;
+            this.uploadId = uploadId;
+            this.peerName = peerName;
+            this.fileName = fileName;
+            this.totalBytes = totalBytes;
+            this.mimeType = mimeType;
+            this.percentage = percentage;
+            this.speed = speed;
+            this.success = success;
+        }
+    }
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ShareSessionManager sessionManager;
     private final MyFiPreferences preferences;
     private final TransferHistoryStore historyStore;
     private final MutableLiveData<SendUiState> uiState = new MutableLiveData<>();
     private final MutableLiveData<FileTransferUpdate> fileTransferUpdates = new MutableLiveData<>();
+    private final MutableLiveData<IncomingUploadUpdate> incomingUploadUpdates = new MutableLiveData<>();
     private final MutableLiveData<Long> historyUpdatedAt = new MutableLiveData<>();
+    private final Map<String, IncomingUploadUpdate> activeIncomingUploads = new LinkedHashMap<>();
     private final ChatEventChannel.EventListener chatListener = this::onChatEventReceived;
 
     private ShareSession shareSession;
@@ -70,6 +119,73 @@ public class SendViewModel extends AndroidViewModel {
                 fileTransferUpdates.setValue(new FileTransferUpdate(fileId, percentage, speed));
                 SendViewModel.this.onDownloadProgress(percentage, speed);
             }
+
+            @Override
+            public void onUploadStarted(String uploadId, String peerName, String fileName, long totalBytes, String mimeType) {
+                mainHandler.post(() -> {
+                    IncomingUploadUpdate update = new IncomingUploadUpdate(
+                            IncomingUploadUpdate.Stage.STARTED,
+                            uploadId,
+                            peerName,
+                            fileName,
+                            totalBytes,
+                            mimeType,
+                            0,
+                            "",
+                            false
+                    );
+                    activeIncomingUploads.put(uploadId, update);
+                    incomingUploadUpdates.setValue(update);
+                    transferProgress = new TransferProgress(0, "Receiving...");
+                    statusMessage = TRANSFER_IN_PROGRESS_STATUS;
+                    publishState();
+                });
+            }
+
+            @Override
+            public void onUploadProgress(String uploadId, int percentage, long bytesRead, long totalBytes, String speed) {
+                mainHandler.post(() -> {
+                    IncomingUploadUpdate prev = activeIncomingUploads.get(uploadId);
+                    IncomingUploadUpdate update = new IncomingUploadUpdate(
+                            IncomingUploadUpdate.Stage.PROGRESS,
+                            uploadId,
+                            prev != null ? prev.peerName : "Desktop",
+                            prev != null ? prev.fileName : "",
+                            totalBytes,
+                            prev != null ? prev.mimeType : "",
+                            percentage,
+                            speed,
+                            false
+                    );
+                    activeIncomingUploads.put(uploadId, update);
+                    incomingUploadUpdates.setValue(update);
+                    transferProgress = new TransferProgress(percentage, speed);
+                    statusMessage = TRANSFER_IN_PROGRESS_STATUS;
+                    publishState();
+                });
+            }
+
+            @Override
+            public void onUploadCompleted(String uploadId, String fileName, long sizeBytes, String mimeType, boolean success) {
+                mainHandler.post(() -> {
+                    IncomingUploadUpdate prev = activeIncomingUploads.remove(uploadId);
+                    IncomingUploadUpdate update = new IncomingUploadUpdate(
+                            IncomingUploadUpdate.Stage.COMPLETED,
+                            uploadId,
+                            prev != null ? prev.peerName : "Desktop",
+                            fileName,
+                            sizeBytes,
+                            mimeType,
+                            100,
+                            "",
+                            success
+                    );
+                    incomingUploadUpdates.setValue(update);
+                    transferProgress = null;
+                    statusMessage = TRANSFER_COMPLETE_STATUS;
+                    publishState();
+                });
+            }
         });
         sessionManager.getChatEventChannel().addListener(chatListener);
         shareSession = sessionManager.stopSharing();
@@ -84,6 +200,16 @@ public class SendViewModel extends AndroidViewModel {
     @NonNull
     public LiveData<FileTransferUpdate> getFileTransferUpdates() {
         return fileTransferUpdates;
+    }
+
+    @NonNull
+    public LiveData<IncomingUploadUpdate> getIncomingUploadUpdates() {
+        return incomingUploadUpdates;
+    }
+
+    @NonNull
+    public List<IncomingUploadUpdate> getActiveIncomingUploads() {
+        return new ArrayList<>(activeIncomingUploads.values());
     }
 
     @NonNull

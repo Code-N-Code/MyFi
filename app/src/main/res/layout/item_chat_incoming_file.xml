@@ -10,61 +10,96 @@
         android:layout_gravity="start"
         android:layout_marginEnd="40dp"
         android:background="@drawable/bg_bento_card"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:minWidth="230dp"
+        android:orientation="vertical"
         android:padding="12dp">
 
-        <FrameLayout
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="@drawable/bg_bento_card_peach"
-            android:padding="6dp">
-
-            <ImageView
-                android:id="@+id/iv_chat_in_icon"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:contentDescription="Received file"
-                android:scaleType="fitCenter" />
-        </FrameLayout>
-
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="10dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:background="@drawable/bg_bento_card_peach"
+                android:padding="6dp">
+
+                <ImageView
+                    android:id="@+id/iv_chat_in_icon"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="Received file"
+                    android:scaleType="fitCenter" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tv_chat_in_title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/myfi_text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_chat_in_subtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textColor="@color/myfi_text_secondary"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
 
             <TextView
-                android:id="@+id/tv_chat_in_title"
+                android:id="@+id/btn_chat_in_open"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
+                android:background="@drawable/bg_pill_muted"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="5dp"
+                android:text="Open"
                 android:textColor="@color/myfi_text_primary"
-                android:textSize="14sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tv_chat_in_subtitle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:textColor="@color/myfi_text_secondary"
-                android:textSize="11.5sp" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/btn_chat_in_open"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:id="@+id/chat_in_progress_row"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_pill_muted"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="5dp"
-            android:text="Open"
-            android:textColor="@color/myfi_text_primary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <ProgressBar
+                android:id="@+id/pb_chat_in_progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="0dp"
+                android:layout_height="6dp"
+                android:layout_weight="1"
+                android:max="100"
+                android:progressTint="@color/myfi_orange" />
+
+            <TextView
+                android:id="@+id/tv_chat_in_percent"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:textColor="@color/myfi_text_secondary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 
 </FrameLayout>

@@ -58,7 +58,7 @@ public final class ChatEventChannel {
     }
 
     public ChatEvent publishText(String sender, String peerName, String text) {
-        return publish(ChatEvent.Type.TEXT, sender, peerName, text, "", 0L, "", "", "");
+        return publish(ChatEvent.Type.TEXT, sender, peerName, text, "", 0L, "", "", "", "");
     }
 
     public ChatEvent publishFileOffer(
@@ -69,7 +69,7 @@ public final class ChatEventChannel {
             String mimeType,
             String downloadPath
     ) {
-        return publish(ChatEvent.Type.FILE_OFFER, sender, peerName, "", fileName, sizeBytes, mimeType, downloadPath, "");
+        return publish(ChatEvent.Type.FILE_OFFER, sender, peerName, "", fileName, sizeBytes, mimeType, downloadPath, "", "");
     }
 
     public ChatEvent publishFileReceived(
@@ -79,7 +79,7 @@ public final class ChatEventChannel {
             long sizeBytes,
             String mimeType
     ) {
-        return publishFileReceived(sender, peerName, fileName, sizeBytes, mimeType, "");
+        return publishFileReceived(sender, peerName, fileName, sizeBytes, mimeType, "", "");
     }
 
     public ChatEvent publishFileReceived(
@@ -90,11 +90,23 @@ public final class ChatEventChannel {
             String mimeType,
             String localUri
     ) {
-        return publish(ChatEvent.Type.FILE_RECEIVED, sender, peerName, "", fileName, sizeBytes, mimeType, "", localUri);
+        return publishFileReceived(sender, peerName, fileName, sizeBytes, mimeType, localUri, "");
+    }
+
+    public ChatEvent publishFileReceived(
+            String sender,
+            String peerName,
+            String fileName,
+            long sizeBytes,
+            String mimeType,
+            String localUri,
+            String uploadId
+    ) {
+        return publish(ChatEvent.Type.FILE_RECEIVED, sender, peerName, "", fileName, sizeBytes, mimeType, "", localUri, uploadId);
     }
 
     public ChatEvent publishSessionClosed(String sender, String peerName) {
-        return publish(ChatEvent.Type.SESSION_CLOSED, sender, peerName, "", "", 0L, "", "", "");
+        return publish(ChatEvent.Type.SESSION_CLOSED, sender, peerName, "", "", 0L, "", "", "", "");
     }
 
     public EventsBatch getEventsSince(long sinceSeq, long waitTimeoutMs) throws InterruptedException {
@@ -136,7 +148,8 @@ public final class ChatEventChannel {
             long sizeBytes,
             String mimeType,
             String downloadPath,
-            String localUri
+            String localUri,
+            String uploadId
     ) {
         ChatEvent event;
         synchronized (lock) {
@@ -151,6 +164,7 @@ public final class ChatEventChannel {
                     mimeType,
                     downloadPath,
                     localUri,
+                    uploadId,
                     System.currentTimeMillis()
             );
             events.add(event);

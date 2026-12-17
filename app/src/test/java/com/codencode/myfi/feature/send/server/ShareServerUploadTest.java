@@ -136,11 +136,48 @@ public class ShareServerUploadTest {
         assertEquals("content://downloads/photo.jpg", event.localUri);
     }
 
+    @Test
+    public void upload_notifiesListenerWhenUploadStartsAndCompletes() throws Exception {
+        List<String> lifecycle = new ArrayList<>();
+        server.setDownloadProgressListener(new ShareServerEventListener() {
+            @Override
+            public void onDownloadProgress(int percentage, String speed) {
+            }
+
+            @Override
+            public void onUploadStarted(String uploadId, String peerName, String fileName, long totalBytes, String mimeType) {
+                lifecycle.add("START:" + peerName + ":" + fileName + ":" + totalBytes + ":" + mimeType);
+            }
+
+            @Override
+            public void onUploadCompleted(String uploadId, String fileName, long sizeBytes, String mimeType, boolean success) {
+                lifecycle.add("DONE:" + fileName + ":" + sizeBytes + ":" + success);
+            }
+        });
+
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        addFile(body, "files", "clip.mp4", new byte[]{1, 2, 3, 4, 5});
+
+        request("/upload", MULTIPART, finish(body), 200, "Danis-PC", 5L);
+
+        assertEquals(
+                List.of(
+                        "START:Danis-PC:clip.mp4:5:video/mp4",
+                        "DONE:clip.mp4:5:true"
+                ),
+                lifecycle
+        );
+    }
+
     private String request(String path, String contentType, byte[] body, int status) throws IOException {
-        return request(path, contentType, body, status, null);
+        return request(path, contentType, body, status, null, -1L);
     }
 
     private String request(String path, String contentType, byte[] body, int status, String peerName) throws IOException {
+        return request(path, contentType, body, status, peerName, -1L);
+    }
+
+    private String request(String path, String contentType, byte[] body, int status, String peerName, long fileSize) throws IOException {
         URL url = new URL("http://127.0.0.1:" + server.getListeningPort() + path);
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setReadTimeout(3000);
@@ -150,6 +187,9 @@ public class ShareServerUploadTest {
                 connection.setRequestProperty("Content-Type", contentType);
                 if (peerName != null) {
                     connection.setRequestProperty("X-MyFi-Peer", peerName);
+                }
+                if (fileSize > 0) {
+                    connection.setRequestProperty("X-MyFi-File-Size", String.valueOf(fileSize));
                 }
                 connection.setFixedLengthStreamingMode(body.length);
                 connection.setDoOutput(true);
