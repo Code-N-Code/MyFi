@@ -82,6 +82,7 @@ public class HistoryAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         entryHolder.icon.setImageResource(record.getIconRes());
 
         boolean isPeachIcon = record.kind == TransferRecord.Kind.IMAGE
+                || record.kind == TransferRecord.Kind.AUDIO
                 || record.kind == TransferRecord.Kind.PDF
                 || record.kind == TransferRecord.Kind.FILE;
         entryHolder.iconContainer.setBackgroundResource(

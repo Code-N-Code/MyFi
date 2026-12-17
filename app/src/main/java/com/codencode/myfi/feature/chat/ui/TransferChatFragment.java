@@ -147,6 +147,7 @@ public class TransferChatFragment extends Fragment {
 
         view.findViewById(R.id.chip_pick_photos).setOnClickListener(v -> multiFilePicker.launch("image/*"));
         view.findViewById(R.id.chip_pick_videos).setOnClickListener(v -> multiFilePicker.launch("video/*"));
+        view.findViewById(R.id.chip_pick_audio).setOnClickListener(v -> multiFilePicker.launch("audio/*"));
         view.findViewById(R.id.chip_pick_files).setOnClickListener(v -> multiFilePicker.launch("*/*"));
         view.findViewById(R.id.btn_chat_attach).setOnClickListener(v -> multiFilePicker.launch("*/*"));
         view.findViewById(R.id.chip_pick_folder).setOnClickListener(v -> folderPicker.launch(null));
@@ -277,6 +278,9 @@ public class TransferChatFragment extends Fragment {
             if (mimeType.startsWith("video/")) {
                 return TransferRecord.Kind.VIDEO;
             }
+            if (mimeType.startsWith("audio/")) {
+                return TransferRecord.Kind.AUDIO;
+            }
             if (mimeType.equals("application/pdf")) {
                 return TransferRecord.Kind.PDF;
             }
@@ -292,6 +296,9 @@ public class TransferChatFragment extends Fragment {
             }
             if (mimeType.startsWith("video/")) {
                 return R.drawable.ic_3d_video;
+            }
+            if (mimeType.startsWith("audio/")) {
+                return R.drawable.ic_3d_audio;
             }
         }
         return R.drawable.ic_3d_pdf;

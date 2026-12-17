@@ -22,6 +22,7 @@ public final class TransferRecord {
         IMAGE,
         PDF,
         VIDEO,
+        AUDIO,
         LINK,
         FILE
     }
@@ -63,6 +64,8 @@ public final class TransferRecord {
                 return R.drawable.ic_3d_image;
             case VIDEO:
                 return R.drawable.ic_3d_video;
+            case AUDIO:
+                return R.drawable.ic_3d_audio;
             case LINK:
                 return R.drawable.ic_3d_link;
             case PDF:

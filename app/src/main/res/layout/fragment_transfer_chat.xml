@@ -166,6 +166,19 @@
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/chip_pick_audio"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_bento_card"
+                    android:gravity="center"
+                    android:paddingHorizontal="14dp"
+                    android:text="+ Audio"
+                    android:textColor="@color/myfi_text_primary"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
                     android:id="@+id/chip_pick_files"
                     android:layout_width="wrap_content"
                     android:layout_height="34dp"
