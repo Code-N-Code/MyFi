@@ -79,6 +79,8 @@ public class SendFragment extends Fragment {
     private volatile String currentServerUrl;
     @Nullable
     private Bitmap currentQrBitmap;
+    @Nullable
+    private AlertDialog pendingApprovalDialog;
 
     public SendFragment() {
         super(R.layout.fragment_send);
@@ -92,10 +94,19 @@ public class SendFragment extends Fragment {
         historyStore = new TransferHistoryStore(requireContext());
         bleBroadcaster = new BleDeviceBroadcaster(requireContext());
         gattServerManager = new BleGattServerManager(requireContext());
+        gattServerManager.setApprovalPolicy(() -> preferences.isRequireApprovalEnabled());
+        gattServerManager.setPairingRequestListener((deviceId, clientName) -> {
+            if (getActivity() != null) {
+                getActivity().runOnUiThread(() -> showPairingApprovalDialog(deviceId, clientName));
+            }
+        });
         gattServerManager.setClientConnectedListener((deviceId, deviceName) -> {
             trustedDevicesStore.saveOrUpdateDevice(deviceId, deviceName);
             if (getActivity() != null) {
-                getActivity().runOnUiThread(this::refreshTrustedDevicesCard);
+                getActivity().runOnUiThread(() -> {
+                    refreshTrustedDevicesCard();
+                    openTransferChat(deviceName);
+                });
             }
         });
         permissionRequester = new PermissionRequester(this);
@@ -322,6 +333,24 @@ public class SendFragment extends Fragment {
         if (getActivity() instanceof MainActivity) {
             ((MainActivity) getActivity()).openTransferChat(deviceName);
         }
+    }
+
+    private void showPairingApprovalDialog(String deviceId, String clientName) {
+        if (!isAdded()) {
+            return;
+        }
+        if (pendingApprovalDialog != null && pendingApprovalDialog.isShowing()) {
+            pendingApprovalDialog.dismiss();
+        }
+
+        pendingApprovalDialog = new AlertDialog.Builder(requireContext())
+                .setTitle("Connection Request")
+                .setMessage("Allow " + clientName + " to connect and share files?")
+                .setCancelable(false)
+                .setPositiveButton("Accept", (dialog, which) -> gattServerManager.approveClient(deviceId))
+                .setNegativeButton("Decline", (dialog, which) -> gattServerManager.declineClient(deviceId))
+                .create();
+        pendingApprovalDialog.show();
     }
 
     private void showFullscreenQrDialog() {

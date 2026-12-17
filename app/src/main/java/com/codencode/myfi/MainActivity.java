@@ -69,8 +69,12 @@ public class MainActivity extends AppCompatActivity {
     }
 
     public void openTransferChat(@NonNull String deviceName) {
-        Fragment active = getSupportFragmentManager().findFragmentByTag(activeTag);
-        FragmentTransaction tx = getSupportFragmentManager().beginTransaction();
+        FragmentManager fm = getSupportFragmentManager();
+        if (fm.getBackStackEntryCount() > 0) {
+            fm.popBackStackImmediate();
+        }
+        Fragment active = fm.findFragmentByTag(activeTag);
+        FragmentTransaction tx = fm.beginTransaction();
         if (active != null && !active.isHidden()) {
             tx.hide(active);
         }
