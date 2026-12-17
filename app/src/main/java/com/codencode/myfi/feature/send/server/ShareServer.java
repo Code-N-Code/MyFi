@@ -3,6 +3,7 @@ package com.codencode.myfi.feature.send.server;
 import android.content.Context;
 
 import com.codencode.myfi.core.http.HttpEndpoint;
+import com.codencode.myfi.feature.chat.server.ActiveTransferRegistry;
 import com.codencode.myfi.feature.chat.server.ChatEventChannel;
 import com.codencode.myfi.feature.receive.data.DownloadsIncomingFileRepository;
 import com.codencode.myfi.feature.receive.data.IncomingFileRepository;
@@ -18,29 +19,32 @@ import fi.iki.elonen.NanoHTTPD;
 public class ShareServer extends NanoHTTPD {
     private final List<SharedFile> sharedFiles = new CopyOnWriteArrayList<>();
     private final ChatEventChannel chatEventChannel;
+    private final ActiveTransferRegistry activeTransfers;
     private final Map<String, HttpEndpoint> routes;
     private ShareServerEventListener eventListener;
 
     public ShareServer(int port, Context context) {
-        this(port, context, new DownloadsIncomingFileRepository(context), new ChatEventChannel());
+        this(port, context, new DownloadsIncomingFileRepository(context), new ChatEventChannel(), new ActiveTransferRegistry());
     }
 
-    public ShareServer(int port, Context context, ChatEventChannel chatEventChannel) {
-        this(port, context, new DownloadsIncomingFileRepository(context), chatEventChannel);
+    public ShareServer(int port, Context context, ChatEventChannel chatEventChannel, ActiveTransferRegistry activeTransfers) {
+        this(port, context, new DownloadsIncomingFileRepository(context), chatEventChannel, activeTransfers);
     }
 
     ShareServer(int port, Context context, IncomingFileRepository incomingFiles) {
-        this(port, context, incomingFiles, new ChatEventChannel());
+        this(port, context, incomingFiles, new ChatEventChannel(), new ActiveTransferRegistry());
     }
 
     ShareServer(
             int port,
             Context context,
             IncomingFileRepository incomingFiles,
-            ChatEventChannel chatEventChannel
+            ChatEventChannel chatEventChannel,
+            ActiveTransferRegistry activeTransfers
     ) {
         super(port);
         this.chatEventChannel = chatEventChannel;
+        this.activeTransfers = activeTransfers;
         routes = ShareRouteRegistry.create(
                 context,
                 sharedFiles,
@@ -80,7 +84,8 @@ public class ShareServer extends NanoHTTPD {
                     }
                 },
                 incomingFiles,
-                chatEventChannel
+                chatEventChannel,
+                activeTransfers
         );
     }
 
@@ -92,12 +97,17 @@ public class ShareServer extends NanoHTTPD {
 
     @Override
     public void stop() {
+        activeTransfers.clear();
         chatEventChannel.closeWaiters();
         super.stop();
     }
 
     public ChatEventChannel getChatEventChannel() {
         return chatEventChannel;
+    }
+
+    public ActiveTransferRegistry getActiveTransfers() {
+        return activeTransfers;
     }
 
     @Override

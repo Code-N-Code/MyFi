@@ -11,6 +11,7 @@ public final class ChatEvent {
         TEXT,
         FILE_OFFER,
         FILE_RECEIVED,
+        TRANSFER_CANCELLED,
         SESSION_CLOSED
     }
 
@@ -97,6 +98,7 @@ public final class ChatEvent {
                 .field("sizeBytes", sizeBytes)
                 .field("mimeType", mimeType)
                 .field("downloadPath", downloadPath)
+                .field("uploadId", uploadId)
                 .field("timestamp", timestampMillis)
                 .endObject();
     }

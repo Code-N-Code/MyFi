@@ -5,6 +5,7 @@ import static fi.iki.elonen.NanoHTTPD.newFixedLengthResponse;
 import com.codencode.myfi.core.format.FileSizeFormatter;
 import com.codencode.myfi.core.format.JsonWriter;
 import com.codencode.myfi.core.http.HttpEndpoint;
+import com.codencode.myfi.feature.chat.server.ActiveTransferRegistry;
 import com.codencode.myfi.feature.chat.server.ChatEventChannel;
 import com.codencode.myfi.feature.receive.data.IncomingFileRepository;
 import com.codencode.myfi.feature.receive.domain.IncomingFile;
@@ -23,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
@@ -48,13 +50,14 @@ public final class FileUploadEndpoint implements HttpEndpoint {
     private final IncomingFileRepository incomingFiles;
     private final ChatEventChannel chatEventChannel;
     private final ShareServerEventListener progressListener;
+    private final ActiveTransferRegistry activeTransfers;
 
     public FileUploadEndpoint(IncomingFileRepository incomingFiles) {
-        this(incomingFiles, null, null);
+        this(incomingFiles, null, null, null);
     }
 
     public FileUploadEndpoint(IncomingFileRepository incomingFiles, ChatEventChannel chatEventChannel) {
-        this(incomingFiles, chatEventChannel, null);
+        this(incomingFiles, chatEventChannel, null, null);
     }
 
     public FileUploadEndpoint(
@@ -62,9 +65,19 @@ public final class FileUploadEndpoint implements HttpEndpoint {
             ChatEventChannel chatEventChannel,
             ShareServerEventListener progressListener
     ) {
+        this(incomingFiles, chatEventChannel, progressListener, null);
+    }
+
+    public FileUploadEndpoint(
+            IncomingFileRepository incomingFiles,
+            ChatEventChannel chatEventChannel,
+            ShareServerEventListener progressListener,
+            ActiveTransferRegistry activeTransfers
+    ) {
         this.incomingFiles = incomingFiles;
         this.chatEventChannel = chatEventChannel;
         this.progressListener = progressListener;
+        this.activeTransfers = activeTransfers;
     }
 
     @Override
@@ -110,6 +123,7 @@ public final class FileUploadEndpoint implements HttpEndpoint {
         String peerName = peerHeader != null && !peerHeader.trim().isEmpty()
                 ? peerHeader.trim() : "Desktop";
         long hintedFileSize = parsePositiveLong(headers.get("x-myfi-file-size"));
+        String requestedUploadId = headers.get("x-myfi-upload-id");
 
         List<StagedFile> stagedFiles = new ArrayList<>();
         StagedFile inFlightFile = null;
@@ -136,7 +150,9 @@ public final class FileUploadEndpoint implements HttpEndpoint {
                     return error(Status.BAD_REQUEST, "Upload each file in a multipart field named files");
                 }
 
-                String uploadId = UUID.randomUUID().toString();
+                String uploadId = (requestedUploadId != null && !requestedUploadId.trim().isEmpty() && stagedFiles.isEmpty())
+                        ? requestedUploadId.trim()
+                        : UUID.randomUUID().toString();
                 String mimeType = inferMimeType(fileName);
                 long expectedBytes = hintedFileSize > 0
                         ? hintedFileSize
@@ -146,17 +162,42 @@ public final class FileUploadEndpoint implements HttpEndpoint {
                 inFlightFile = new StagedFile(uploadId, fileName, mimeType, expectedBytes, temporaryFile);
                 stagedFiles.add(inFlightFile);
 
+                AtomicBoolean cancelledFlag = new AtomicBoolean(false);
+                OutputStream rawOut = new FileOutputStream(temporaryFile);
+                if (activeTransfers != null && !activeTransfers.register(uploadId, () -> {
+                    cancelledFlag.set(true);
+                    try {
+                        rawOut.close();
+                    } catch (IOException ignored) {
+                    }
+                    try {
+                        session.getInputStream().close();
+                    } catch (IOException ignored) {
+                    }
+                })) {
+                    rawOut.close();
+                    return error(Status.CONFLICT, "Transfer cancelled");
+                }
+
                 if (progressListener != null) {
                     progressListener.onUploadStarted(uploadId, peerName, fileName, expectedBytes, mimeType);
                 }
 
                 try (OutputStream output = new ProgressTrackingOutputStream(
-                        new FileOutputStream(temporaryFile),
+                        rawOut,
                         uploadId,
                         expectedBytes,
-                        progressListener
+                        progressListener,
+                        cancelledFlag
                 )) {
                     fileBytes += multipart.readBodyData(output);
+                } finally {
+                    if (activeTransfers != null) {
+                        activeTransfers.unregister(uploadId);
+                    }
+                }
+                if (cancelledFlag.get() || (activeTransfers != null && activeTransfers.isCancelled(uploadId))) {
+                    return error(Status.CONFLICT, "Transfer cancelled");
                 }
                 inFlightFile = null;
                 if (fileBytes > MAX_UPLOAD_BYTES) {
@@ -177,8 +218,13 @@ public final class FileUploadEndpoint implements HttpEndpoint {
             }
             return results(stagedFiles, peerName);
         } catch (IOException exception) {
-            if (inFlightFile != null && progressListener != null) {
-                progressListener.onUploadCompleted(inFlightFile.uploadId, inFlightFile.name, 0L, inFlightFile.mimeType, false);
+            if (inFlightFile != null) {
+                if (activeTransfers != null) {
+                    activeTransfers.unregister(inFlightFile.uploadId);
+                }
+                if (progressListener != null && (activeTransfers == null || !activeTransfers.isCancelled(inFlightFile.uploadId))) {
+                    progressListener.onUploadCompleted(inFlightFile.uploadId, inFlightFile.name, 0L, inFlightFile.mimeType, false);
+                }
             }
             return error(Status.BAD_REQUEST, "Could not read or stage the multipart upload");
         } finally {
@@ -333,6 +379,7 @@ public final class FileUploadEndpoint implements HttpEndpoint {
         private final String uploadId;
         private final long expectedBytes;
         private final ShareServerEventListener listener;
+        private final AtomicBoolean cancelledFlag;
         private long bytesWritten;
         private long lastNotifyTimeMs;
         private long lastNotifyBytes;
@@ -341,30 +388,38 @@ public final class FileUploadEndpoint implements HttpEndpoint {
                 OutputStream out,
                 String uploadId,
                 long expectedBytes,
-                ShareServerEventListener listener
+                ShareServerEventListener listener,
+                AtomicBoolean cancelledFlag
         ) {
             super(out);
             this.uploadId = uploadId;
             this.expectedBytes = expectedBytes;
             this.listener = listener;
+            this.cancelledFlag = cancelledFlag;
             this.lastNotifyTimeMs = System.currentTimeMillis();
         }
 
         @Override
         public void write(int b) throws IOException {
+            if (cancelledFlag.get()) {
+                throw new IOException("Transfer cancelled");
+            }
             out.write(b);
             onBytesWritten(1);
         }
 
         @Override
         public void write(byte[] b, int off, int len) throws IOException {
+            if (cancelledFlag.get()) {
+                throw new IOException("Transfer cancelled");
+            }
             out.write(b, off, len);
             onBytesWritten(len);
         }
 
         private void onBytesWritten(int count) {
             bytesWritten += count;
-            if (listener == null || expectedBytes <= 0L) {
+            if (cancelledFlag.get() || listener == null || expectedBytes <= 0L) {
                 return;
             }
             long now = System.currentTimeMillis();

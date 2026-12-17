@@ -105,6 +105,27 @@ public final class ChatEventChannel {
         return publish(ChatEvent.Type.FILE_RECEIVED, sender, peerName, "", fileName, sizeBytes, mimeType, "", localUri, uploadId);
     }
 
+    public ChatEvent publishTransferCancelled(
+            String sender,
+            String peerName,
+            String fileName,
+            String downloadPath,
+            String transferId
+    ) {
+        return publish(
+                ChatEvent.Type.TRANSFER_CANCELLED,
+                sender,
+                peerName,
+                "",
+                fileName,
+                0L,
+                "",
+                downloadPath,
+                "",
+                transferId
+        );
+    }
+
     public ChatEvent publishSessionClosed(String sender, String peerName) {
         return publish(ChatEvent.Type.SESSION_CLOSED, sender, peerName, "", "", 0L, "", "", "", "");
     }

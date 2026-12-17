@@ -3,9 +3,11 @@ package com.codencode.myfi.feature.send.server;
 import android.content.Context;
 
 import com.codencode.myfi.core.http.HttpEndpoint;
+import com.codencode.myfi.feature.chat.server.ActiveTransferRegistry;
 import com.codencode.myfi.feature.chat.server.ChatEventChannel;
 import com.codencode.myfi.feature.chat.server.ChatEventsEndpoint;
 import com.codencode.myfi.feature.chat.server.ChatMessageEndpoint;
+import com.codencode.myfi.feature.chat.server.TransferCancelEndpoint;
 import com.codencode.myfi.feature.receive.data.IncomingFileRepository;
 import com.codencode.myfi.feature.receive.server.FileUploadEndpoint;
 import com.codencode.myfi.feature.send.domain.SharedFile;
@@ -23,16 +25,18 @@ public final class ShareRouteRegistry {
             List<SharedFile> sharedFiles,
             ShareServerEventListener progressListener,
             IncomingFileRepository incomingFiles,
-            ChatEventChannel chatEventChannel
+            ChatEventChannel chatEventChannel,
+            ActiveTransferRegistry activeTransfers
     ) {
         Map<String, HttpEndpoint> routes = new HashMap<>();
         routes.put("/", new IndexPageEndpoint(context, sharedFiles));
         routes.put("/api/files", new FileListJsonEndpoint(sharedFiles));
         routes.put("/api/chat/events", new ChatEventsEndpoint(chatEventChannel));
         routes.put("/api/chat/message", new ChatMessageEndpoint(chatEventChannel));
+        routes.put("/api/chat/cancel", new TransferCancelEndpoint(chatEventChannel, activeTransfers));
         routes.put("/download", new LegacyDownloadEndpoint(context, sharedFiles));
-        routes.put("/get-file", new FileDownloadEndpoint(context, sharedFiles, progressListener));
-        routes.put("/upload", new FileUploadEndpoint(incomingFiles, chatEventChannel, progressListener));
+        routes.put("/get-file", new FileDownloadEndpoint(context, sharedFiles, progressListener, activeTransfers));
+        routes.put("/upload", new FileUploadEndpoint(incomingFiles, chatEventChannel, progressListener, activeTransfers));
         return routes;
     }
 }

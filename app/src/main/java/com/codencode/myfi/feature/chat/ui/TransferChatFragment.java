@@ -151,8 +151,9 @@ public class TransferChatFragment extends Fragment {
         layoutManager.setStackFromEnd(true);
         chatRecycler.setLayoutManager(layoutManager);
 
-        adapter = new TransferChatAdapter(msg ->
-                Toast.makeText(requireContext(), "Opening " + msg.title + "...", Toast.LENGTH_SHORT).show()
+        adapter = new TransferChatAdapter(
+                msg -> Toast.makeText(requireContext(), "Opening " + msg.title + "...", Toast.LENGTH_SHORT).show(),
+                this::cancelTransferFromCard
         );
         chatRecycler.setAdapter(adapter);
     }
@@ -235,6 +236,8 @@ public class TransferChatFragment extends Fragment {
                             resolveIconForMime(event.mimeType)
                     ));
                     scrollToBottom();
+                } else if (event.type == ChatEvent.Type.TRANSFER_CANCELLED) {
+                    handleRemoteCancellation(event);
                 }
             });
         };
@@ -303,7 +306,24 @@ public class TransferChatFragment extends Fragment {
 
     private void seedActiveIncomingUploads() {
         for (SendViewModel.IncomingUploadUpdate active : sendViewModel.getActiveIncomingUploads()) {
-            handleIncomingUploadUpdate(active);
+            if (!isPeerMatch(active.peerName) || activeIncomingUploads.containsKey(active.uploadId)) {
+                continue;
+            }
+            String formattedSize = FileSizeFormatter.format(Math.max(0L, active.totalBytes));
+            String status = active.percentage > 0
+                    ? formattedSize + " · " + active.percentage + "%"
+                    : formattedSize + " · Receiving...";
+            ChatMessage msg = ChatMessage.incomingFile(
+                    active.fileName,
+                    status,
+                    resolveIconForMime(active.mimeType),
+                    active.percentage,
+                    false
+            );
+            msg.uploadId = active.uploadId;
+            msg.canOpen = false;
+            activeIncomingUploads.put(active.uploadId, new FileCardEntry(msg, formattedSize));
+            adapter.addMessage(msg);
         }
     }
 
@@ -332,6 +352,8 @@ public class TransferChatFragment extends Fragment {
                     update.percentage,
                     false
             );
+            msg.uploadId = update.uploadId;
+            msg.canOpen = false;
             activeIncomingUploads.put(update.uploadId, new FileCardEntry(msg, formattedSize));
             adapter.addMessage(msg);
             scrollToBottom();
@@ -355,7 +377,8 @@ public class TransferChatFragment extends Fragment {
             return;
         }
 
-        if (update.stage == SendViewModel.IncomingUploadUpdate.Stage.COMPLETED) {
+        if (update.stage == SendViewModel.IncomingUploadUpdate.Stage.COMPLETED
+                || update.stage == SendViewModel.IncomingUploadUpdate.Stage.CANCELLED) {
             completedUploadIds.add(update.uploadId);
             activeIncomingUploads.remove(update.uploadId);
             if (entry == null) {
@@ -368,13 +391,86 @@ public class TransferChatFragment extends Fragment {
             String finalSize = update.totalBytes > 0L
                     ? FileSizeFormatter.format(update.totalBytes)
                     : entry.formattedSize;
-            entry.message.progress = 100;
+            boolean cancelled = update.stage == SendViewModel.IncomingUploadUpdate.Stage.CANCELLED;
+            entry.message.progress = cancelled ? entry.message.progress : 100;
             entry.message.completed = true;
-            entry.message.subtitle = update.success
-                    ? finalSize + " · Received"
-                    : finalSize + " · Failed";
+            entry.message.cancelled = cancelled;
+            entry.message.canOpen = !cancelled && update.success;
+            entry.message.subtitle = cancelled
+                    ? finalSize + " · Cancelled"
+                    : (update.success ? finalSize + " · Received" : finalSize + " · Failed");
             adapter.notifyItemChanged(idx);
         }
+    }
+
+    private void cancelTransferFromCard(@NonNull ChatMessage msg) {
+        int idx = adapter.indexOf(msg);
+        if (msg.type == ChatMessage.Type.OUTGOING_FILE && msg.fileId >= 0) {
+            int fileId = msg.fileId;
+            OutgoingFileEntry entry = activeOutgoingFiles.remove(fileId);
+            msg.cancelled = true;
+            msg.completed = true;
+            msg.subtitle = (entry != null ? entry.formattedSize + " · " : "") + "Cancelled";
+            if (idx >= 0) {
+                adapter.notifyItemChanged(idx);
+            }
+            sendViewModel.cancelOutgoingFile(fileId, deviceName, msg.title);
+            return;
+        }
+
+        if (msg.type == ChatMessage.Type.INCOMING_FILE && msg.uploadId != null) {
+            String uploadId = msg.uploadId;
+            FileCardEntry entry = activeIncomingUploads.remove(uploadId);
+            completedUploadIds.add(uploadId);
+            msg.cancelled = true;
+            msg.completed = true;
+            msg.canOpen = false;
+            msg.subtitle = (entry != null ? entry.formattedSize + " · " : "") + "Cancelled";
+            if (idx >= 0) {
+                adapter.notifyItemChanged(idx);
+            }
+            sendViewModel.cancelIncomingUpload(uploadId, deviceName, msg.title);
+        }
+    }
+
+    private void handleRemoteCancellation(@NonNull ChatEvent event) {
+        int targetFileId = extractOfferFileId(event.downloadPath, event.uploadId);
+        if (targetFileId >= 0) {
+            OutgoingFileEntry entry = activeOutgoingFiles.remove(targetFileId);
+            if (entry != null) {
+                entry.message.cancelled = true;
+                entry.message.completed = true;
+                entry.message.subtitle = entry.formattedSize + " · Cancelled";
+                int idx = adapter.indexOf(entry.message);
+                if (idx >= 0) {
+                    adapter.notifyItemChanged(idx);
+                }
+            }
+        }
+    }
+
+    private static int extractOfferFileId(@Nullable String downloadPath, @Nullable String transferId) {
+        if (transferId != null && transferId.startsWith("offer-")) {
+            try {
+                return Integer.parseInt(transferId.substring("offer-".length()));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if (downloadPath != null) {
+            int idx = downloadPath.indexOf("id=");
+            if (idx >= 0) {
+                String raw = downloadPath.substring(idx + 3);
+                int amp = raw.indexOf('&');
+                if (amp >= 0) {
+                    raw = raw.substring(0, amp);
+                }
+                try {
+                    return Integer.parseInt(raw.trim());
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return -1;
     }
 
     private void onFilesPicked(@Nullable List<Uri> uris) {
@@ -444,6 +540,7 @@ public class TransferChatFragment extends Fragment {
                 0,
                 false
         );
+        msg.fileId = offered.getId();
         activeOutgoingFiles.put(offered.getId(), new OutgoingFileEntry(msg, formattedSize));
         adapter.addMessage(msg);
     }

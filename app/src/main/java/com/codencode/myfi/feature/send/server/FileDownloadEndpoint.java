@@ -5,6 +5,8 @@ import static fi.iki.elonen.NanoHTTPD.newFixedLengthResponse;
 import android.content.Context;
 
 import com.codencode.myfi.core.http.HttpEndpoint;
+import com.codencode.myfi.feature.chat.server.ActiveTransferRegistry;
+import com.codencode.myfi.feature.chat.server.TransferCancelEndpoint;
 import com.codencode.myfi.feature.send.domain.SharedFile;
 
 import java.util.List;
@@ -16,15 +18,26 @@ public class FileDownloadEndpoint implements HttpEndpoint {
     private final Context context;
     private final List<SharedFile> sharedFiles;
     private final ShareServerEventListener progressListener;
+    private final ActiveTransferRegistry activeTransfers;
 
     public FileDownloadEndpoint(
             Context context,
             List<SharedFile> sharedFiles,
             ShareServerEventListener progressListener
     ) {
+        this(context, sharedFiles, progressListener, null);
+    }
+
+    public FileDownloadEndpoint(
+            Context context,
+            List<SharedFile> sharedFiles,
+            ShareServerEventListener progressListener,
+            ActiveTransferRegistry activeTransfers
+    ) {
         this.context = context;
         this.sharedFiles = sharedFiles;
         this.progressListener = progressListener;
+        this.activeTransfers = activeTransfers;
     }
 
     @Override
@@ -35,9 +48,17 @@ public class FileDownloadEndpoint implements HttpEndpoint {
         if (idParameters != null && !idParameters.isEmpty()) {
             try {
                 int targetId = Integer.parseInt(idParameters.get(0));
+                String transferId = TransferCancelEndpoint.offerTransferId(targetId);
+                if (activeTransfers != null && activeTransfers.isCancelled(transferId)) {
+                    return newFixedLengthResponse(
+                            NanoHTTPD.Response.Status.CONFLICT,
+                            "text/plain",
+                            "Transfer cancelled"
+                    );
+                }
                 for (SharedFile file : sharedFiles) {
                     if (file.getId() == targetId) {
-                        return FileDownloadResponseFactory.create(context, file, progressListener);
+                        return FileDownloadResponseFactory.create(context, file, progressListener, activeTransfers);
                     }
                 }
             } catch (NumberFormatException ignored) {

@@ -9,7 +9,9 @@ import androidx.annotation.Nullable;
 
 import com.codencode.myfi.core.network.LocalAddressProvider;
 import com.codencode.myfi.core.storage.MyFiPreferences;
+import com.codencode.myfi.feature.chat.server.ActiveTransferRegistry;
 import com.codencode.myfi.feature.chat.server.ChatEventChannel;
+import com.codencode.myfi.feature.chat.server.TransferCancelEndpoint;
 import com.codencode.myfi.feature.send.data.SafShareFolderRepository;
 import com.codencode.myfi.feature.send.data.ShareFolderRepository;
 import com.codencode.myfi.feature.send.domain.ShareSession;
@@ -26,6 +28,7 @@ public final class ShareSessionManager {
     private final MyFiPreferences preferences;
     private final ShareFolderRepository folderRepository;
     private final ChatEventChannel chatEventChannel = new ChatEventChannel();
+    private final ActiveTransferRegistry activeTransfers = new ActiveTransferRegistry();
     private final List<SharedFile> sharedFiles = new ArrayList<>();
 
     private ShareServer shareServer;
@@ -40,7 +43,7 @@ public final class ShareSessionManager {
         preferences = new MyFiPreferences(appContext);
         folderRepository = new SafShareFolderRepository(appContext);
         activePort = preferences.getServerPort();
-        shareServer = new ShareServer(activePort, appContext, chatEventChannel);
+        shareServer = new ShareServer(activePort, appContext, chatEventChannel, activeTransfers);
     }
 
     @NonNull
@@ -53,7 +56,7 @@ public final class ShareSessionManager {
             int configuredPort = preferences.getServerPort();
             if (shareServer == null || activePort != configuredPort) {
                 activePort = configuredPort;
-                shareServer = new ShareServer(activePort, appContext, chatEventChannel);
+                shareServer = new ShareServer(activePort, appContext, chatEventChannel, activeTransfers);
                 if (progressListener != null) {
                     shareServer.setDownloadProgressListener(progressListener);
                 }
@@ -114,6 +117,29 @@ public final class ShareSessionManager {
                 "/get-file?id=" + fileId
         );
         return file;
+    }
+
+    public void cancelOutgoingFile(int fileId, @NonNull String peerName, @NonNull String fileName) {
+        String transferId = TransferCancelEndpoint.offerTransferId(fileId);
+        activeTransfers.cancel(transferId);
+        chatEventChannel.publishTransferCancelled(
+                "PHONE",
+                peerName,
+                fileName,
+                "/get-file?id=" + fileId,
+                transferId
+        );
+    }
+
+    public void cancelIncomingUpload(@NonNull String uploadId, @NonNull String peerName, @NonNull String fileName) {
+        activeTransfers.cancel(uploadId);
+        chatEventChannel.publishTransferCancelled(
+                "PHONE",
+                peerName,
+                fileName,
+                "",
+                uploadId
+        );
     }
 
     public void setDownloadProgressListener(ShareServerEventListener listener) {

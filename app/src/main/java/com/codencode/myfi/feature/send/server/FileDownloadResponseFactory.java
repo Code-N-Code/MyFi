@@ -9,10 +9,14 @@ import android.os.Looper;
 import com.codencode.myfi.core.format.FileSizeFormatter;
 import com.codencode.myfi.core.format.MimeTypeResolver;
 import com.codencode.myfi.core.io.ProgressInputStream;
+import com.codencode.myfi.feature.chat.server.ActiveTransferRegistry;
+import com.codencode.myfi.feature.chat.server.TransferCancelEndpoint;
 import com.codencode.myfi.feature.send.domain.SharedFile;
 
 import java.io.BufferedInputStream;
 import java.io.FileNotFoundException;
+import java.io.FilterInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 
 import fi.iki.elonen.NanoHTTPD;
@@ -29,6 +33,16 @@ public final class FileDownloadResponseFactory {
             SharedFile file,
             ShareServerEventListener progressListener
     ) {
+        return create(context, file, progressListener, null);
+    }
+
+    public static NanoHTTPD.Response create(
+            Context context,
+            SharedFile file,
+            ShareServerEventListener progressListener,
+            ActiveTransferRegistry activeTransfers
+    ) {
+        String transferId = TransferCancelEndpoint.offerTransferId(file.getId());
         try {
             InputStream rawStream = context.getContentResolver().openInputStream(file.getUri());
             if (rawStream == null) {
@@ -38,6 +52,17 @@ public final class FileDownloadResponseFactory {
                         "File Error: Unable to open stream"
                 );
             }
+            if (activeTransfers != null && !activeTransfers.register(transferId, rawStream)) {
+                try {
+                    rawStream.close();
+                } catch (IOException ignored) {
+                }
+                return newFixedLengthResponse(
+                        NanoHTTPD.Response.Status.CONFLICT,
+                        "text/plain",
+                        "Transfer cancelled"
+                );
+            }
             InputStream bufferedStream = new BufferedInputStream(rawStream, BUFFER_SIZE);
 
             ProgressInputStream progressInputStream = new ProgressInputStream(
@@ -45,18 +70,33 @@ public final class FileDownloadResponseFactory {
                     file.getSizeBytes(),
                     (percentage, bytesRead, totalSize, speedBytesPerSec) ->
                             MAIN_HANDLER.post(() -> {
+                                if (activeTransfers != null && activeTransfers.isCancelled(transferId)) {
+                                    return;
+                                }
                                 if (progressListener != null) {
                                     String speedText = FileSizeFormatter.format((long) speedBytesPerSec) + "/s";
                                     progressListener.onFileDownloadProgress(file.getId(), percentage, speedText);
                                 }
                             })
             );
+            InputStream trackedStream = new FilterInputStream(progressInputStream) {
+                @Override
+                public void close() throws IOException {
+                    try {
+                        super.close();
+                    } finally {
+                        if (activeTransfers != null) {
+                            activeTransfers.unregister(transferId);
+                        }
+                    }
+                }
+            };
 
             String mimeType = MimeTypeResolver.fromFileName(file.getName());
             NanoHTTPD.Response response = newFixedLengthResponse(
                     NanoHTTPD.Response.Status.OK,
                     mimeType,
-                    progressInputStream,
+                    trackedStream,
                     file.getSizeBytes()
             );
             response.addHeader("Content-Disposition", "attachment; filename=\"" + file.getName() + "\"");

@@ -100,6 +100,24 @@ public class ShareServerChatTest {
         assertTrue(response.contains("\"downloadPath\":\"/get-file?id=3\""));
     }
 
+    @Test
+    public void postCancel_emitsTransferCancelledAndBlocksCancelledFileDownload() throws Exception {
+        server.setSharedFiles(java.util.List.of(
+                new com.codencode.myfi.feature.send.domain.SharedFile("clip.mp4", null, "video/mp4", 1024, false, 0)
+        ));
+
+        String payload = "{\"sender\":\"DESKTOP\",\"peerName\":\"Danis-PC\",\"transferId\":\"offer-0\",\"downloadPath\":\"/get-file?id=0\",\"fileName\":\"clip.mp4\"}";
+        String cancelResponse = request("POST", "/api/chat/cancel", "application/json", payload, 200);
+        assertTrue(cancelResponse.contains("\"type\":\"TRANSFER_CANCELLED\""));
+        assertTrue(cancelResponse.contains("\"fileName\":\"clip.mp4\""));
+
+        String eventsResponse = request("GET", "/api/chat/events?since=0&waitMs=0", null, null, 200);
+        assertTrue(eventsResponse.contains("\"type\":\"TRANSFER_CANCELLED\""));
+        assertTrue(eventsResponse.contains("\"uploadId\":\"offer-0\""));
+
+        request("GET", "/get-file?id=0", null, null, 409);
+    }
+
     private String request(String method, String path, String contentType, String body, int expectedStatus) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(
                 "http://localhost:" + server.getListeningPort() + path

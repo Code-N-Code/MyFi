@@ -21,6 +21,10 @@ public class TransferChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         void onOpenClicked(@NonNull ChatMessage message);
     }
 
+    public interface OnCancelTransferListener {
+        void onCancelClicked(@NonNull ChatMessage message);
+    }
+
     private static final int TYPE_OUTGOING_FILE = 0;
     private static final int TYPE_INCOMING_FILE = 1;
     private static final int TYPE_OUTGOING_TEXT = 2;
@@ -28,9 +32,14 @@ public class TransferChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
 
     private final List<ChatMessage> messages = new ArrayList<>();
     private final OnIncomingOpenListener openListener;
+    private final OnCancelTransferListener cancelListener;
 
-    public TransferChatAdapter(@NonNull OnIncomingOpenListener openListener) {
+    public TransferChatAdapter(
+            @NonNull OnIncomingOpenListener openListener,
+            @NonNull OnCancelTransferListener cancelListener
+    ) {
         this.openListener = openListener;
+        this.cancelListener = cancelListener;
     }
 
     public void addMessage(@NonNull ChatMessage message) {
@@ -87,27 +96,29 @@ public class TransferChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             outHolder.icon.setImageResource(msg.iconRes);
             outHolder.title.setText(msg.title);
             outHolder.subtitle.setText(msg.subtitle);
-            if (msg.completed) {
+            if (msg.completed || msg.cancelled) {
                 outHolder.progressRow.setVisibility(View.GONE);
             } else {
                 outHolder.progressRow.setVisibility(View.VISIBLE);
                 outHolder.progressBar.setProgress(msg.progress);
                 outHolder.percentText.setText(msg.progress + "%");
+                outHolder.cancelButton.setOnClickListener(v -> cancelListener.onCancelClicked(msg));
             }
         } else if (holder instanceof IncomingFileHolder) {
             IncomingFileHolder inHolder = (IncomingFileHolder) holder;
             inHolder.icon.setImageResource(msg.iconRes);
             inHolder.title.setText(msg.title);
             inHolder.subtitle.setText(msg.subtitle);
-            if (msg.completed) {
+            if (msg.completed || msg.cancelled) {
                 inHolder.progressRow.setVisibility(View.GONE);
-                inHolder.openButton.setVisibility(View.VISIBLE);
+                inHolder.openButton.setVisibility(msg.canOpen && !msg.cancelled ? View.VISIBLE : View.GONE);
                 inHolder.openButton.setOnClickListener(v -> openListener.onOpenClicked(msg));
             } else {
                 inHolder.progressRow.setVisibility(View.VISIBLE);
                 inHolder.openButton.setVisibility(View.GONE);
                 inHolder.progressBar.setProgress(msg.progress);
                 inHolder.percentText.setText(msg.progress + "%");
+                inHolder.cancelButton.setOnClickListener(v -> cancelListener.onCancelClicked(msg));
             }
         } else if (holder instanceof OutgoingTextHolder) {
             OutgoingTextHolder textHolder = (OutgoingTextHolder) holder;
@@ -132,6 +143,7 @@ public class TransferChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         final View progressRow;
         final ProgressBar progressBar;
         final TextView percentText;
+        final TextView cancelButton;
 
         OutgoingFileHolder(@NonNull View itemView) {
             super(itemView);
@@ -141,6 +153,7 @@ public class TransferChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             progressRow = itemView.findViewById(R.id.chat_out_progress_row);
             progressBar = itemView.findViewById(R.id.pb_chat_out_progress);
             percentText = itemView.findViewById(R.id.tv_chat_out_percent);
+            cancelButton = itemView.findViewById(R.id.btn_chat_out_cancel);
         }
     }
 
@@ -152,6 +165,7 @@ public class TransferChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         final View progressRow;
         final ProgressBar progressBar;
         final TextView percentText;
+        final TextView cancelButton;
 
         IncomingFileHolder(@NonNull View itemView) {
             super(itemView);
@@ -162,6 +176,7 @@ public class TransferChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             progressRow = itemView.findViewById(R.id.chat_in_progress_row);
             progressBar = itemView.findViewById(R.id.pb_chat_in_progress);
             percentText = itemView.findViewById(R.id.tv_chat_in_percent);
+            cancelButton = itemView.findViewById(R.id.btn_chat_in_cancel);
         }
     }
 

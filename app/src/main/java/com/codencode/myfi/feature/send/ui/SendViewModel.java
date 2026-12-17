@@ -51,7 +51,8 @@ public class SendViewModel extends AndroidViewModel {
         public enum Stage {
             STARTED,
             PROGRESS,
-            COMPLETED
+            COMPLETED,
+            CANCELLED
         }
 
         public final Stage stage;
@@ -232,6 +233,21 @@ public class SendViewModel extends AndroidViewModel {
         return sessionManager.offerChatFile(peerName, name, uri, mimeType, sizeBytes);
     }
 
+    public void cancelOutgoingFile(int fileId, @NonNull String peerName, @NonNull String fileName) {
+        sessionManager.cancelOutgoingFile(fileId, peerName, fileName);
+        transferProgress = null;
+        statusMessage = READY_STATUS;
+        publishState();
+    }
+
+    public void cancelIncomingUpload(@NonNull String uploadId, @NonNull String peerName, @NonNull String fileName) {
+        activeIncomingUploads.remove(uploadId);
+        sessionManager.cancelIncomingUpload(uploadId, peerName, fileName);
+        transferProgress = null;
+        statusMessage = READY_STATUS;
+        publishState();
+    }
+
     @NonNull
     public LiveData<SendUiState> getUiState() {
         return uiState;
@@ -313,6 +329,28 @@ public class SendViewModel extends AndroidViewModel {
                     localUri
             );
             historyUpdatedAt.postValue(System.currentTimeMillis());
+        } else if (event.type == ChatEvent.Type.TRANSFER_CANCELLED) {
+            mainHandler.post(() -> {
+                if (event.uploadId != null && !event.uploadId.isEmpty()) {
+                    IncomingUploadUpdate prev = activeIncomingUploads.remove(event.uploadId);
+                    if (prev != null) {
+                        incomingUploadUpdates.setValue(new IncomingUploadUpdate(
+                                IncomingUploadUpdate.Stage.CANCELLED,
+                                event.uploadId,
+                                prev.peerName,
+                                prev.fileName,
+                                prev.totalBytes,
+                                prev.mimeType,
+                                prev.percentage,
+                                "",
+                                false
+                        ));
+                    }
+                }
+                transferProgress = null;
+                statusMessage = READY_STATUS;
+                publishState();
+            });
         }
     }
 

@@ -169,15 +169,40 @@ public class ShareServerUploadTest {
         );
     }
 
+    @Test
+    public void upload_blocksUploadWhenCancelledBeforehand() throws Exception {
+        server.getActiveTransfers().cancel("cancelled-up-1");
+
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        addFile(body, "files", "ignored.bin", new byte[]{1, 2, 3});
+        request("/upload", MULTIPART, finish(body), 409, "Danis-PC", 3L, "cancelled-up-1");
+
+        synchronized (receivedNames) {
+            assertTrue(receivedNames.isEmpty());
+        }
+    }
+
     private String request(String path, String contentType, byte[] body, int status) throws IOException {
-        return request(path, contentType, body, status, null, -1L);
+        return request(path, contentType, body, status, null, -1L, null);
     }
 
     private String request(String path, String contentType, byte[] body, int status, String peerName) throws IOException {
-        return request(path, contentType, body, status, peerName, -1L);
+        return request(path, contentType, body, status, peerName, -1L, null);
     }
 
     private String request(String path, String contentType, byte[] body, int status, String peerName, long fileSize) throws IOException {
+        return request(path, contentType, body, status, peerName, fileSize, null);
+    }
+
+    private String request(
+            String path,
+            String contentType,
+            byte[] body,
+            int status,
+            String peerName,
+            long fileSize,
+            String uploadId
+    ) throws IOException {
         URL url = new URL("http://127.0.0.1:" + server.getListeningPort() + path);
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setReadTimeout(3000);
@@ -190,6 +215,9 @@ public class ShareServerUploadTest {
                 }
                 if (fileSize > 0) {
                     connection.setRequestProperty("X-MyFi-File-Size", String.valueOf(fileSize));
+                }
+                if (uploadId != null) {
+                    connection.setRequestProperty("X-MyFi-Upload-Id", uploadId);
                 }
                 connection.setFixedLengthStreamingMode(body.length);
                 connection.setDoOutput(true);
