@@ -46,6 +46,7 @@ public class SendViewModel extends AndroidViewModel {
     private final TransferHistoryStore historyStore;
     private final MutableLiveData<SendUiState> uiState = new MutableLiveData<>();
     private final MutableLiveData<FileTransferUpdate> fileTransferUpdates = new MutableLiveData<>();
+    private final MutableLiveData<Long> historyUpdatedAt = new MutableLiveData<>();
     private final ChatEventChannel.EventListener chatListener = this::onChatEventReceived;
 
     private ShareSession shareSession;
@@ -83,6 +84,11 @@ public class SendViewModel extends AndroidViewModel {
     @NonNull
     public LiveData<FileTransferUpdate> getFileTransferUpdates() {
         return fileTransferUpdates;
+    }
+
+    @NonNull
+    public LiveData<Long> getHistoryUpdatedAt() {
+        return historyUpdatedAt;
     }
 
     public boolean isServerRunning() {
@@ -151,10 +157,14 @@ public class SendViewModel extends AndroidViewModel {
     }
 
     private void onChatEventReceived(ChatEvent event) {
-        if (event.type == ChatEvent.Type.TEXT && !"PHONE".equalsIgnoreCase(event.sender)) {
-            String peer = event.peerName != null && !event.peerName.trim().isEmpty()
-                    ? event.peerName.trim()
-                    : "Desktop";
+        if ("PHONE".equalsIgnoreCase(event.sender)) {
+            return;
+        }
+        String peer = event.peerName != null && !event.peerName.trim().isEmpty()
+                ? event.peerName.trim()
+                : "Desktop";
+
+        if (event.type == ChatEvent.Type.TEXT) {
             historyStore.addRecord(
                     event.text,
                     peer,
@@ -163,6 +173,20 @@ public class SendViewModel extends AndroidViewModel {
                     TransferRecord.Kind.LINK,
                     null
             );
+            historyUpdatedAt.postValue(System.currentTimeMillis());
+        } else if (event.type == ChatEvent.Type.FILE_RECEIVED) {
+            String localUri = event.localUri != null && !event.localUri.isEmpty()
+                    ? event.localUri
+                    : null;
+            historyStore.addRecord(
+                    event.fileName,
+                    peer,
+                    event.sizeBytes,
+                    TransferRecord.Direction.RECEIVED,
+                    TransferRecord.kindForMime(event.mimeType),
+                    localUri
+            );
+            historyUpdatedAt.postValue(System.currentTimeMillis());
         }
     }
 

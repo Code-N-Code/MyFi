@@ -7,26 +7,38 @@ import androidx.annotation.Nullable;
 public final class ReceiveResult {
     private final String originalFileName;
     private final String savedFileName;
+    private final String savedUri;
     private final String errorMessage;
 
     private ReceiveResult(
             @NonNull String originalFileName,
             @Nullable String savedFileName,
+            @Nullable String savedUri,
             @Nullable String errorMessage
     ) {
         this.originalFileName = originalFileName;
         this.savedFileName = savedFileName;
+        this.savedUri = savedUri;
         this.errorMessage = errorMessage;
     }
 
     @NonNull
     public static ReceiveResult success(@NonNull String originalFileName, @NonNull String savedFileName) {
-        return new ReceiveResult(originalFileName, savedFileName, null);
+        return success(originalFileName, savedFileName, null);
+    }
+
+    @NonNull
+    public static ReceiveResult success(
+            @NonNull String originalFileName,
+            @NonNull String savedFileName,
+            @Nullable String savedUri
+    ) {
+        return new ReceiveResult(originalFileName, savedFileName, savedUri, null);
     }
 
     @NonNull
     public static ReceiveResult failure(@NonNull String originalFileName, @NonNull String errorMessage) {
-        return new ReceiveResult(originalFileName, null, errorMessage);
+        return new ReceiveResult(originalFileName, null, null, errorMessage);
     }
 
     public boolean isSuccess() {
@@ -41,6 +53,11 @@ public final class ReceiveResult {
     @Nullable
     public String getSavedFileName() {
         return savedFileName;
+    }
+
+    @Nullable
+    public String getSavedUri() {
+        return savedUri;
     }
 
     @Nullable

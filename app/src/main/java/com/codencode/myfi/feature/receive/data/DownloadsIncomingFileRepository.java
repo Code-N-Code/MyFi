@@ -50,13 +50,10 @@ public final class DownloadsIncomingFileRepository implements IncomingFileReposi
         }
 
         try {
-            String savedFileName;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                savedFileName = saveWithMediaStore(incomingFile, mimeType);
-            } else {
-                savedFileName = saveToLegacyDownloads(incomingFile, mimeType);
+                return saveWithMediaStore(incomingFile, mimeType);
             }
-            return ReceiveResult.success(fileName, savedFileName);
+            return saveToLegacyDownloads(incomingFile, mimeType);
         } catch (SecurityException exception) {
             Log.w(TAG, "Downloads access denied", exception);
             return ReceiveResult.failure(fileName, "MyFi needs storage permission to save to Downloads");
@@ -67,7 +64,7 @@ public final class DownloadsIncomingFileRepository implements IncomingFileReposi
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private String saveWithMediaStore(IncomingFile incomingFile, String mimeType) throws IOException {
+    private ReceiveResult saveWithMediaStore(IncomingFile incomingFile, String mimeType) throws IOException {
         ContentResolver resolver = appContext.getContentResolver();
         ContentValues values = new ContentValues();
         values.put(MediaStore.Downloads.DISPLAY_NAME, incomingFile.getOriginalFileName());
@@ -105,7 +102,7 @@ public final class DownloadsIncomingFileRepository implements IncomingFileReposi
                 }
                 String savedFileName = cursor.getString(0);
                 saved = true;
-                return savedFileName;
+                return ReceiveResult.success(incomingFile.getOriginalFileName(), savedFileName, item.toString());
             }
         } finally {
             if (!saved) {
@@ -118,7 +115,7 @@ public final class DownloadsIncomingFileRepository implements IncomingFileReposi
         }
     }
 
-    private String saveToLegacyDownloads(IncomingFile incomingFile, String mimeType) throws IOException {
+    private ReceiveResult saveToLegacyDownloads(IncomingFile incomingFile, String mimeType) throws IOException {
         if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 != PackageManager.PERMISSION_GRANTED) {
             throw new SecurityException("Missing WRITE_EXTERNAL_STORAGE");
@@ -164,7 +161,7 @@ public final class DownloadsIncomingFileRepository implements IncomingFileReposi
         } catch (SecurityException | IllegalStateException exception) {
             Log.w(TAG, "Saved the download but could not scan it", exception);
         }
-        return destination.getName();
+        return ReceiveResult.success(fileName, destination.getName(), Uri.fromFile(destination).toString());
     }
 
     private static void copy(IncomingFile incomingFile, OutputStream output) throws IOException {

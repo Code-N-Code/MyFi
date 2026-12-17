@@ -123,6 +123,7 @@ public class SendFragment extends Fragment {
         refreshTrustedDevicesCard();
         refreshHistorySummary();
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
+        viewModel.getHistoryUpdatedAt().observe(getViewLifecycleOwner(), ignored -> refreshHistorySummary());
         viewModel.onScreenStarted();
     }
 

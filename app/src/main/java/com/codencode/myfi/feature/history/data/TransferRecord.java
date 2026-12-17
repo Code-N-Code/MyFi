@@ -116,4 +116,23 @@ public final class TransferRecord {
         cal.set(Calendar.MILLISECOND, 0);
         return cal.getTimeInMillis();
     }
+
+    @NonNull
+    public static Kind kindForMime(@Nullable String mimeType) {
+        if (mimeType != null) {
+            if (mimeType.startsWith("image/")) {
+                return Kind.IMAGE;
+            }
+            if (mimeType.startsWith("video/")) {
+                return Kind.VIDEO;
+            }
+            if (mimeType.startsWith("audio/")) {
+                return Kind.AUDIO;
+            }
+            if ("application/pdf".equals(mimeType)) {
+                return Kind.PDF;
+            }
+        }
+        return Kind.FILE;
+    }
 }

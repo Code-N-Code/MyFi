@@ -23,6 +23,7 @@ public final class ChatEvent {
     public final long sizeBytes;
     public final String mimeType;
     public final String downloadPath;
+    public final String localUri;
     public final long timestampMillis;
 
     public ChatEvent(
@@ -37,6 +38,22 @@ public final class ChatEvent {
             String downloadPath,
             long timestampMillis
     ) {
+        this(seq, type, sender, peerName, text, fileName, sizeBytes, mimeType, downloadPath, "", timestampMillis);
+    }
+
+    public ChatEvent(
+            long seq,
+            Type type,
+            String sender,
+            String peerName,
+            String text,
+            String fileName,
+            long sizeBytes,
+            String mimeType,
+            String downloadPath,
+            String localUri,
+            long timestampMillis
+    ) {
         this.seq = seq;
         this.type = type;
         this.sender = sender != null ? sender : "";
@@ -46,6 +63,7 @@ public final class ChatEvent {
         this.sizeBytes = Math.max(0L, sizeBytes);
         this.mimeType = mimeType != null ? mimeType : "";
         this.downloadPath = downloadPath != null ? downloadPath : "";
+        this.localUri = localUri != null ? localUri : "";
         this.timestampMillis = timestampMillis;
     }
 

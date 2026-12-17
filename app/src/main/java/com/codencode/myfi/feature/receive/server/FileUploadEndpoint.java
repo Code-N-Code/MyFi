@@ -4,6 +4,7 @@ import static fi.iki.elonen.NanoHTTPD.newFixedLengthResponse;
 
 import com.codencode.myfi.core.format.JsonWriter;
 import com.codencode.myfi.core.http.HttpEndpoint;
+import com.codencode.myfi.feature.chat.server.ChatEventChannel;
 import com.codencode.myfi.feature.receive.data.IncomingFileRepository;
 import com.codencode.myfi.feature.receive.domain.IncomingFile;
 import com.codencode.myfi.feature.receive.domain.ReceiveResult;
@@ -41,9 +42,15 @@ public final class FileUploadEndpoint implements HttpEndpoint {
     private static final Logger LOGGER = Logger.getLogger(FileUploadEndpoint.class.getName());
 
     private final IncomingFileRepository incomingFiles;
+    private final ChatEventChannel chatEventChannel;
 
     public FileUploadEndpoint(IncomingFileRepository incomingFiles) {
+        this(incomingFiles, null);
+    }
+
+    public FileUploadEndpoint(IncomingFileRepository incomingFiles, ChatEventChannel chatEventChannel) {
         this.incomingFiles = incomingFiles;
+        this.chatEventChannel = chatEventChannel;
     }
 
     @Override
@@ -130,7 +137,10 @@ public final class FileUploadEndpoint implements HttpEndpoint {
                     return error(Status.BAD_REQUEST, "The upload ended before the request was complete");
                 }
             }
-            return results(stagedFiles);
+            String peerHeader = headers.get("x-myfi-peer");
+            String peerName = peerHeader != null && !peerHeader.trim().isEmpty()
+                    ? peerHeader.trim() : "Desktop";
+            return results(stagedFiles, peerName);
         } catch (IOException exception) {
             return error(Status.BAD_REQUEST, "Could not read or stage the multipart upload");
         } finally {
@@ -160,21 +170,84 @@ public final class FileUploadEndpoint implements HttpEndpoint {
         return null;
     }
 
-    private Response results(List<StagedFile> stagedFiles) {
+    private Response results(List<StagedFile> stagedFiles, String peerName) {
         JsonWriter uploads = new JsonWriter().beginArray();
         for (StagedFile file : stagedFiles) {
+            long sizeBytes = file.data.length();
             ReceiveResult result = save(file);
             uploads.beginObject()
                     .field("originalFileName", result.getOriginalFileName())
                     .field("success", result.isSuccess());
             if (result.isSuccess()) {
                 uploads.field("savedFileName", result.getSavedFileName());
+                if (chatEventChannel != null) {
+                    String savedName = result.getSavedFileName();
+                    chatEventChannel.publishFileReceived(
+                            "DESKTOP",
+                            peerName,
+                            savedName,
+                            sizeBytes,
+                            inferMimeType(savedName),
+                            result.getSavedUri()
+                    );
+                }
             } else {
                 uploads.field("error", result.getErrorMessage());
             }
             uploads.endObject();
         }
         return newFixedLengthResponse(Status.OK, JSON, "{\"uploads\":" + uploads.endArray() + "}");
+    }
+
+    private static String inferMimeType(String fileName) {
+        if (fileName == null) {
+            return "application/octet-stream";
+        }
+        int dot = fileName.lastIndexOf('.');
+        if (dot < 0 || dot == fileName.length() - 1) {
+            return "application/octet-stream";
+        }
+        String ext = fileName.substring(dot + 1).toLowerCase();
+        switch (ext) {
+            case "jpg":
+            case "jpeg":
+                return "image/jpeg";
+            case "png":
+                return "image/png";
+            case "gif":
+                return "image/gif";
+            case "webp":
+                return "image/webp";
+            case "heic":
+                return "image/heic";
+            case "mp4":
+            case "m4v":
+                return "video/mp4";
+            case "mkv":
+                return "video/x-matroska";
+            case "mov":
+                return "video/quicktime";
+            case "webm":
+                return "video/webm";
+            case "avi":
+                return "video/x-msvideo";
+            case "mp3":
+                return "audio/mpeg";
+            case "wav":
+                return "audio/wav";
+            case "m4a":
+                return "audio/mp4";
+            case "aac":
+                return "audio/aac";
+            case "ogg":
+                return "audio/ogg";
+            case "flac":
+                return "audio/flac";
+            case "pdf":
+                return "application/pdf";
+            default:
+                return "application/octet-stream";
+        }
     }
 
     private ReceiveResult save(StagedFile file) {

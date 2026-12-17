@@ -4,6 +4,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import com.codencode.myfi.feature.chat.server.ChatEvent;
 import com.codencode.myfi.feature.receive.domain.ReceiveResult;
 
 import java.io.ByteArrayOutputStream;
@@ -43,9 +44,9 @@ public class ShareServerUploadTest {
             } catch (IOException exception) {
                 throw new AssertionError(exception);
             }
-            return "blocked.txt".equals(name)
-                    ? ReceiveResult.failure(name, "Storage is full")
-                    : ReceiveResult.success(name, name);
+        return "blocked.txt".equals(name)
+                ? ReceiveResult.failure(name, "Storage is full")
+                : ReceiveResult.success(name, name, "content://downloads/" + name);
         });
         server.start();
     }
@@ -115,7 +116,31 @@ public class ShareServerUploadTest {
         request("/download", null, null, 404);
     }
 
+    @Test
+    public void upload_publishesFileReceivedEventsOnlyForSuccessfulUploads() throws Exception {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        addFile(body, "files", "photo.jpg", new byte[]{1, 2, 3, 4});
+        addFile(body, "files", "blocked.txt", new byte[]{9});
+
+        request("/upload", MULTIPART, finish(body), 200, "Danis-PC");
+
+        List<ChatEvent> events = server.getChatEventChannel().getEventsSince(0L, 0L).events;
+        assertEquals(1, events.size());
+        ChatEvent event = events.get(0);
+        assertEquals(ChatEvent.Type.FILE_RECEIVED, event.type);
+        assertEquals("DESKTOP", event.sender);
+        assertEquals("Danis-PC", event.peerName);
+        assertEquals("photo.jpg", event.fileName);
+        assertEquals(4L, event.sizeBytes);
+        assertEquals("image/jpeg", event.mimeType);
+        assertEquals("content://downloads/photo.jpg", event.localUri);
+    }
+
     private String request(String path, String contentType, byte[] body, int status) throws IOException {
+        return request(path, contentType, body, status, null);
+    }
+
+    private String request(String path, String contentType, byte[] body, int status, String peerName) throws IOException {
         URL url = new URL("http://127.0.0.1:" + server.getListeningPort() + path);
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setReadTimeout(3000);
@@ -123,6 +148,9 @@ public class ShareServerUploadTest {
             if (body != null) {
                 connection.setRequestMethod("POST");
                 connection.setRequestProperty("Content-Type", contentType);
+                if (peerName != null) {
+                    connection.setRequestProperty("X-MyFi-Peer", peerName);
+                }
                 connection.setFixedLengthStreamingMode(body.length);
                 connection.setDoOutput(true);
                 try (OutputStream output = connection.getOutputStream()) {

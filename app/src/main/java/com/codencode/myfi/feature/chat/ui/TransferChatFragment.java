@@ -201,11 +201,18 @@ public class TransferChatFragment extends Fragment {
                 return;
             }
             progressHandler.post(() -> {
-                if (!isAdded()) {
+                if (!isAdded() || "PHONE".equalsIgnoreCase(event.sender)) {
                     return;
                 }
-                if (event.type == ChatEvent.Type.TEXT && !"PHONE".equalsIgnoreCase(event.sender)) {
+                if (event.type == ChatEvent.Type.TEXT) {
                     adapter.addMessage(ChatMessage.incomingText(event.text, "Received"));
+                    scrollToBottom();
+                } else if (event.type == ChatEvent.Type.FILE_RECEIVED) {
+                    adapter.addMessage(ChatMessage.incomingFile(
+                            event.fileName,
+                            FileSizeFormatter.format(event.sizeBytes) + " · Received",
+                            resolveIconForMime(event.mimeType)
+                    ));
                     scrollToBottom();
                 }
             });
@@ -312,7 +319,7 @@ public class TransferChatFragment extends Fragment {
         long sizeBytes = Math.max(0L, doc.length());
         String mimeType = doc.getType();
         String formattedSize = FileSizeFormatter.format(sizeBytes);
-        TransferRecord.Kind kind = resolveKindForMime(mimeType);
+        TransferRecord.Kind kind = TransferRecord.kindForMime(mimeType);
         Uri uri = doc.getUri();
 
         historyStore.addRecord(
@@ -338,24 +345,6 @@ public class TransferChatFragment extends Fragment {
         );
         activeOutgoingFiles.put(offered.getId(), new OutgoingFileEntry(msg, formattedSize));
         adapter.addMessage(msg);
-    }
-
-    private static TransferRecord.Kind resolveKindForMime(@Nullable String mimeType) {
-        if (mimeType != null) {
-            if (mimeType.startsWith("image/")) {
-                return TransferRecord.Kind.IMAGE;
-            }
-            if (mimeType.startsWith("video/")) {
-                return TransferRecord.Kind.VIDEO;
-            }
-            if (mimeType.startsWith("audio/")) {
-                return TransferRecord.Kind.AUDIO;
-            }
-            if (mimeType.equals("application/pdf")) {
-                return TransferRecord.Kind.PDF;
-            }
-        }
-        return TransferRecord.Kind.FILE;
     }
 
     @DrawableRes
