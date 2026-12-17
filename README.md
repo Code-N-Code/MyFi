@@ -59,13 +59,9 @@ See [the architecture guide](docs/architecture.md) for package ownership, the Se
 
 ## License
 
-Copyright 2024 Waqar Ahmad
+Copyright 2024-2026 Waqar Ahmad (Code-N-Code)
 
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
+This program is free software under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) for details.
 
 ---
 Made with ❤️ for local sharing
