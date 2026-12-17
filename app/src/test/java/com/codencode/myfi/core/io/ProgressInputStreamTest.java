@@ -33,6 +33,45 @@ public class ProgressInputStreamTest {
         assertTrue(update.speedBytesPerSecond >= 0);
     }
 
+    @Test
+    public void read_reportsCompletionImmediatelyWithoutReadingPastTotalSize() throws Exception {
+        AtomicReference<ProgressUpdate> latestUpdate = new AtomicReference<>();
+        ProgressInputStream stream = new ProgressInputStream(
+                new ByteArrayInputStream(new byte[]{1, 2, 3, 4}),
+                4,
+                (percentage, bytesRead, totalSize, speedBytesPerSec) ->
+                        latestUpdate.set(new ProgressUpdate(percentage, bytesRead, totalSize, speedBytesPerSec))
+        );
+
+        assertEquals(4, stream.read(new byte[4]));
+
+        ProgressUpdate update = latestUpdate.get();
+        assertNotNull(update);
+        assertEquals(100, update.percentage);
+        assertEquals(4, update.bytesRead);
+        assertTrue(Double.isFinite(update.speedBytesPerSecond));
+    }
+
+    @Test
+    public void read_reports100AfterPartialProgressEvenIfFinalChunkArrivesFast() throws Exception {
+        AtomicReference<ProgressUpdate> latestUpdate = new AtomicReference<>();
+        ProgressInputStream stream = new ProgressInputStream(
+                new ByteArrayInputStream(new byte[]{1, 2, 3, 4}),
+                4,
+                (percentage, bytesRead, totalSize, speedBytesPerSec) ->
+                        latestUpdate.set(new ProgressUpdate(percentage, bytesRead, totalSize, speedBytesPerSec))
+        );
+
+        assertEquals(2, stream.read(new byte[2]));
+        Thread.sleep(800);
+        assertEquals(1, stream.read(new byte[1]));
+        assertEquals(75, latestUpdate.get().percentage);
+
+        assertEquals(1, stream.read(new byte[1]));
+        assertEquals(100, latestUpdate.get().percentage);
+        assertEquals(4, latestUpdate.get().bytesRead);
+    }
+
     private static final class ProgressUpdate {
         private final int percentage;
         private final long bytesRead;

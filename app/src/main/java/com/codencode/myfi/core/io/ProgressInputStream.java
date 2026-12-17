@@ -46,6 +46,17 @@ public class ProgressInputStream extends FilterInputStream {
         return bytesReadThisTime;
     }
 
+    @Override
+    public void close() throws IOException {
+        try {
+            super.close();
+        } finally {
+            if (totalSize <= 0 || totalBytesRead >= totalSize) {
+                notifyCompletedIfNeeded();
+            }
+        }
+    }
+
     private void notifyCompletedIfNeeded() {
         if (listener == null || lastNotifiedPercent >= 100) {
             return;
@@ -64,18 +75,22 @@ public class ProgressInputStream extends FilterInputStream {
         }
 
         totalBytesRead += bytesReadNow;
-        int currentPercent = (totalSize > 0) ? (int) ((totalBytesRead * 100) / totalSize) : 0;
+        int currentPercent = (totalSize > 0)
+                ? (int) Math.min(100L, (totalBytesRead * 100L) / totalSize)
+                : 0;
+        boolean completed = totalSize > 0 && totalBytesRead >= totalSize;
 
         long timeDiff = currentTime - lastTime;
-        if (timeDiff >= 750) {
-            double speed = (totalBytesRead - lastBytes) / (timeDiff / 1000.0);
+        if (timeDiff >= 750 || (completed && lastNotifiedPercent < 100)) {
+            long safeTimeDiff = Math.max(1L, timeDiff);
+            double speed = (totalBytesRead - lastBytes) / (safeTimeDiff / 1000.0);
 
-            lastNotifiedPercent = currentPercent;
+            lastNotifiedPercent = completed ? 100 : currentPercent;
             lastTime = currentTime;
             lastBytes = totalBytesRead;
 
             if (listener != null) {
-                listener.onProgressUpdate(currentPercent, totalBytesRead, totalSize, speed);
+                listener.onProgressUpdate(lastNotifiedPercent, totalBytesRead, totalSize, speed);
             }
         }
     }

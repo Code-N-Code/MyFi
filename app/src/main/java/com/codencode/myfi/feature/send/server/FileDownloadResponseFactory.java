@@ -31,6 +31,13 @@ public final class FileDownloadResponseFactory {
     ) {
         try {
             InputStream rawStream = context.getContentResolver().openInputStream(file.getUri());
+            if (rawStream == null) {
+                return newFixedLengthResponse(
+                        NanoHTTPD.Response.Status.NOT_FOUND,
+                        "text/plain",
+                        "File Error: Unable to open stream"
+                );
+            }
             InputStream bufferedStream = new BufferedInputStream(rawStream, BUFFER_SIZE);
 
             ProgressInputStream progressInputStream = new ProgressInputStream(
