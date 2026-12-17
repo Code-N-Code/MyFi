@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
@@ -17,7 +18,9 @@ import com.codencode.myfi.feature.history.data.TransferHistoryStore;
 import com.codencode.myfi.feature.history.data.TransferRecord;
 import com.codencode.myfi.feature.send.ShareSessionManager;
 import com.codencode.myfi.feature.send.domain.ShareSession;
+import com.codencode.myfi.feature.send.domain.SharedFile;
 import com.codencode.myfi.feature.send.domain.TransferProgress;
+import com.codencode.myfi.feature.send.server.ShareServerEventListener;
 
 import java.io.IOException;
 
@@ -26,10 +29,23 @@ public class SendViewModel extends AndroidViewModel {
     private static final String TRANSFER_IN_PROGRESS_STATUS = "Online (Transfer in Progress)";
     private static final String TRANSFER_COMPLETE_STATUS = "Online (Transfer Complete)";
 
+    public static final class FileTransferUpdate {
+        public final int fileId;
+        public final int percentage;
+        public final String speed;
+
+        public FileTransferUpdate(int fileId, int percentage, String speed) {
+            this.fileId = fileId;
+            this.percentage = percentage;
+            this.speed = speed;
+        }
+    }
+
     private final ShareSessionManager sessionManager;
     private final MyFiPreferences preferences;
     private final TransferHistoryStore historyStore;
     private final MutableLiveData<SendUiState> uiState = new MutableLiveData<>();
+    private final MutableLiveData<FileTransferUpdate> fileTransferUpdates = new MutableLiveData<>();
     private final ChatEventChannel.EventListener chatListener = this::onChatEventReceived;
 
     private ShareSession shareSession;
@@ -42,7 +58,18 @@ public class SendViewModel extends AndroidViewModel {
         preferences = new MyFiPreferences(application);
         historyStore = new TransferHistoryStore(application);
         sessionManager = new ShareSessionManager(application);
-        sessionManager.setDownloadProgressListener(this::onDownloadProgress);
+        sessionManager.setDownloadProgressListener(new ShareServerEventListener() {
+            @Override
+            public void onDownloadProgress(int percentage, String speed) {
+                SendViewModel.this.onDownloadProgress(percentage, speed);
+            }
+
+            @Override
+            public void onFileDownloadProgress(int fileId, int percentage, String speed) {
+                fileTransferUpdates.setValue(new FileTransferUpdate(fileId, percentage, speed));
+                SendViewModel.this.onDownloadProgress(percentage, speed);
+            }
+        });
         sessionManager.getChatEventChannel().addListener(chatListener);
         shareSession = sessionManager.stopSharing();
         publishState();
@@ -51,6 +78,26 @@ public class SendViewModel extends AndroidViewModel {
     @NonNull
     public ChatEventChannel getChatEventChannel() {
         return sessionManager.getChatEventChannel();
+    }
+
+    @NonNull
+    public LiveData<FileTransferUpdate> getFileTransferUpdates() {
+        return fileTransferUpdates;
+    }
+
+    public boolean isServerRunning() {
+        return shareSession != null && shareSession.isServerRunning();
+    }
+
+    @NonNull
+    public SharedFile offerChatFile(
+            @NonNull String peerName,
+            @NonNull String name,
+            @NonNull Uri uri,
+            @Nullable String mimeType,
+            long sizeBytes
+    ) {
+        return sessionManager.offerChatFile(peerName, name, uri, mimeType, sizeBytes);
     }
 
     @NonNull

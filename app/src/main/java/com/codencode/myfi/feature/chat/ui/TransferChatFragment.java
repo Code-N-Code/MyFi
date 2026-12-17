@@ -30,24 +30,39 @@ import com.codencode.myfi.feature.chat.server.ChatEvent;
 import com.codencode.myfi.feature.chat.server.ChatEventChannel;
 import com.codencode.myfi.feature.history.data.TransferHistoryStore;
 import com.codencode.myfi.feature.history.data.TransferRecord;
+import com.codencode.myfi.feature.send.domain.SharedFile;
 import com.codencode.myfi.feature.send.ui.SendViewModel;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class TransferChatFragment extends Fragment {
 
     private static final String ARG_DEVICE_NAME = "device_name";
 
     private final Handler progressHandler = new Handler(Looper.getMainLooper());
+    private final Map<Integer, OutgoingFileEntry> activeOutgoingFiles = new HashMap<>();
 
     private TransferHistoryStore historyStore;
+    private SendViewModel sendViewModel;
     private ChatEventChannel chatEventChannel;
     private ChatEventChannel.EventListener chatEventListener;
     private RecyclerView chatRecycler;
     private TransferChatAdapter adapter;
     private EditText chatInput;
     private String deviceName = "Danis-PC";
+
+    private static final class OutgoingFileEntry {
+        final ChatMessage message;
+        final String formattedSize;
+
+        OutgoingFileEntry(ChatMessage message, String formattedSize) {
+            this.message = message;
+            this.formattedSize = formattedSize;
+        }
+    }
 
     private ActivityResultLauncher<String> multiFilePicker;
     private ActivityResultLauncher<Uri> folderPicker;
@@ -90,9 +105,8 @@ public class TransferChatFragment extends Fragment {
         deviceNameText.setText(deviceName);
 
         historyStore = new TransferHistoryStore(requireContext());
-        chatEventChannel = new ViewModelProvider(requireActivity())
-                .get(SendViewModel.class)
-                .getChatEventChannel();
+        sendViewModel = new ViewModelProvider(requireActivity()).get(SendViewModel.class);
+        chatEventChannel = sendViewModel.getChatEventChannel();
         chatRecycler = view.findViewById(R.id.rv_chat_messages);
         chatInput = view.findViewById(R.id.et_chat_input);
 
@@ -101,6 +115,7 @@ public class TransferChatFragment extends Fragment {
         long initialSeq = chatEventChannel.getLatestSeq();
         loadPersistedMessages();
         subscribeToLiveEvents(initialSeq);
+        observeFileTransferProgress();
         configureActions(view);
     }
 
@@ -229,6 +244,31 @@ public class TransferChatFragment extends Fragment {
         scrollToBottom();
     }
 
+    private void observeFileTransferProgress() {
+        sendViewModel.getFileTransferUpdates().observe(getViewLifecycleOwner(), update -> {
+            if (update == null) {
+                return;
+            }
+            OutgoingFileEntry entry = activeOutgoingFiles.get(update.fileId);
+            if (entry == null) {
+                return;
+            }
+            int idx = adapter.indexOf(entry.message);
+            if (idx < 0) {
+                return;
+            }
+            entry.message.progress = update.percentage;
+            if (update.percentage >= 100) {
+                entry.message.completed = true;
+                entry.message.subtitle = entry.formattedSize + " · Sent ✓✓";
+                activeOutgoingFiles.remove(update.fileId);
+            } else {
+                entry.message.subtitle = entry.formattedSize + " · " + update.percentage + "% · " + update.speed;
+            }
+            adapter.notifyItemChanged(idx);
+        });
+    }
+
     private void onFilesPicked(@Nullable List<Uri> uris) {
         if (uris == null || uris.isEmpty()) {
             return;
@@ -236,30 +276,9 @@ public class TransferChatFragment extends Fragment {
 
         for (Uri uri : uris) {
             DocumentFile doc = DocumentFile.fromSingleUri(requireContext(), uri);
-            String name = doc != null && doc.getName() != null ? doc.getName() : "Selected file";
-            long sizeBytes = doc != null ? doc.length() : 0L;
-            String mimeType = doc != null ? doc.getType() : null;
-            String formattedSize = FileSizeFormatter.format(Math.max(0L, sizeBytes));
-            TransferRecord.Kind kind = resolveKindForMime(mimeType);
-
-            historyStore.addRecord(
-                    name,
-                    deviceName,
-                    sizeBytes,
-                    TransferRecord.Direction.SENT,
-                    kind,
-                    uri.toString()
-            );
-
-            ChatMessage msg = ChatMessage.outgoingFile(
-                    name,
-                    formattedSize + " · Sending...",
-                    resolveIconForMime(mimeType),
-                    15,
-                    false
-            );
-            adapter.addMessage(msg);
-            animateTransfer(msg, formattedSize);
+            if (doc != null) {
+                offerDocumentFile(doc);
+            }
         }
         scrollToBottom();
     }
@@ -269,54 +288,56 @@ public class TransferChatFragment extends Fragment {
             return;
         }
         DocumentFile folder = DocumentFile.fromTreeUri(requireContext(), folderUri);
-        String folderName = folder != null && folder.getName() != null ? folder.getName() : "Shared Folder";
-        int itemCount = folder != null ? folder.listFiles().length : 0;
+        if (folder == null) {
+            return;
+        }
 
-        historyStore.addRecord(
-                folderName,
-                deviceName,
-                0L,
-                TransferRecord.Direction.SENT,
-                TransferRecord.Kind.FILE,
-                folderUri.toString()
-        );
+        int offeredCount = 0;
+        for (DocumentFile child : folder.listFiles()) {
+            if (!child.isDirectory() && child.getName() != null) {
+                offerDocumentFile(child);
+                offeredCount++;
+            }
+        }
 
-        ChatMessage msg = ChatMessage.outgoingFile(
-                folderName,
-                itemCount + " items · Sending...",
-                R.drawable.ic_3d_folder,
-                20,
-                false
-        );
-        adapter.addMessage(msg);
+        if (offeredCount == 0) {
+            Toast.makeText(requireContext(), "Selected folder has no files", Toast.LENGTH_SHORT).show();
+            return;
+        }
         scrollToBottom();
-        animateTransfer(msg, itemCount + " items");
     }
 
-    private void animateTransfer(ChatMessage msg, String labelPrefix) {
-        Runnable step = new Runnable() {
-            @Override
-            public void run() {
-                if (!isAdded()) {
-                    return;
-                }
-                int idx = adapter.indexOf(msg);
-                if (idx < 0) {
-                    return;
-                }
-                if (msg.progress >= 100) {
-                    msg.completed = true;
-                    msg.subtitle = labelPrefix + " · Sent ✓✓";
-                    adapter.notifyItemChanged(idx);
-                    return;
-                }
-                msg.progress = Math.min(100, msg.progress + 25);
-                msg.subtitle = labelPrefix + " · " + msg.progress + "%";
-                adapter.notifyItemChanged(idx);
-                progressHandler.postDelayed(this, 220);
-            }
-        };
-        progressHandler.postDelayed(step, 220);
+    private void offerDocumentFile(@NonNull DocumentFile doc) {
+        String name = doc.getName() != null ? doc.getName() : "Selected file";
+        long sizeBytes = Math.max(0L, doc.length());
+        String mimeType = doc.getType();
+        String formattedSize = FileSizeFormatter.format(sizeBytes);
+        TransferRecord.Kind kind = resolveKindForMime(mimeType);
+        Uri uri = doc.getUri();
+
+        historyStore.addRecord(
+                name,
+                deviceName,
+                sizeBytes,
+                TransferRecord.Direction.SENT,
+                kind,
+                uri.toString()
+        );
+
+        SharedFile offered = sendViewModel.offerChatFile(deviceName, name, uri, mimeType, sizeBytes);
+        String initialStatus = sendViewModel.isServerRunning()
+                ? formattedSize + " · Sending..."
+                : formattedSize + " · Server offline";
+
+        ChatMessage msg = ChatMessage.outgoingFile(
+                name,
+                initialStatus,
+                resolveIconForMime(mimeType),
+                0,
+                false
+        );
+        activeOutgoingFiles.put(offered.getId(), new OutgoingFileEntry(msg, formattedSize));
+        adapter.addMessage(msg);
     }
 
     private static TransferRecord.Kind resolveKindForMime(@Nullable String mimeType) {
@@ -366,6 +387,7 @@ public class TransferChatFragment extends Fragment {
             chatEventChannel.removeListener(chatEventListener);
             chatEventListener = null;
         }
+        activeOutgoingFiles.clear();
         progressHandler.removeCallbacksAndMessages(null);
         super.onDestroyView();
     }

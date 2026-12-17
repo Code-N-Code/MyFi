@@ -29,6 +29,8 @@ public class ProgressInputStream extends FilterInputStream {
         int b = super.read();
         if (b != -1) {
             updateProgress(1);
+        } else {
+            notifyCompletedIfNeeded();
         }
         return b;
     }
@@ -38,8 +40,20 @@ public class ProgressInputStream extends FilterInputStream {
         int bytesReadThisTime = super.read(b, off, len);
         if (bytesReadThisTime != -1) {
             updateProgress(bytesReadThisTime);
+        } else {
+            notifyCompletedIfNeeded();
         }
         return bytesReadThisTime;
+    }
+
+    private void notifyCompletedIfNeeded() {
+        if (listener == null || lastNotifiedPercent >= 100) {
+            return;
+        }
+        long elapsedMs = startTime == -1 ? 1L : Math.max(1L, System.currentTimeMillis() - startTime);
+        double speed = totalBytesRead / (elapsedMs / 1000.0);
+        lastNotifiedPercent = 100;
+        listener.onProgressUpdate(100, totalBytesRead, totalSize, speed);
     }
 
     private void updateProgress(int bytesReadNow) {

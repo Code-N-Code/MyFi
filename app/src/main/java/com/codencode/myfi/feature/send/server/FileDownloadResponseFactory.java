@@ -19,6 +19,7 @@ import fi.iki.elonen.NanoHTTPD;
 
 public final class FileDownloadResponseFactory {
     private static final int BUFFER_SIZE = 128 * 1024;
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
     private FileDownloadResponseFactory() {
     }
@@ -36,10 +37,10 @@ public final class FileDownloadResponseFactory {
                     bufferedStream,
                     file.getSizeBytes(),
                     (percentage, bytesRead, totalSize, speedBytesPerSec) ->
-                            new Handler(Looper.getMainLooper()).post(() -> {
+                            MAIN_HANDLER.post(() -> {
                                 if (progressListener != null) {
                                     String speedText = FileSizeFormatter.format((long) speedBytesPerSec) + "/s";
-                                    progressListener.onDownloadProgress(percentage, speedText);
+                                    progressListener.onFileDownloadProgress(file.getId(), percentage, speedText);
                                 }
                             })
             );

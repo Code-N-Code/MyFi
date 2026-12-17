@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.net.Uri;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.codencode.myfi.core.network.LocalAddressProvider;
 import com.codencode.myfi.core.storage.MyFiPreferences;
@@ -30,6 +31,7 @@ public final class ShareSessionManager {
     private ShareServer shareServer;
     private ShareServerEventListener progressListener;
     private int activePort;
+    private int nextFileId;
     private boolean serverRunning;
     private String serverUrl;
 
@@ -84,10 +86,34 @@ public final class ShareSessionManager {
         if (!selectedFiles.isEmpty()) {
             sharedFiles.clear();
             sharedFiles.addAll(selectedFiles);
+            nextFileId = Math.max(nextFileId, selectedFiles.size());
             shareServer.setSharedFiles(sharedFiles);
         }
 
         return currentSession();
+    }
+
+    @NonNull
+    public SharedFile offerChatFile(
+            @NonNull String peerName,
+            @NonNull String name,
+            @NonNull Uri uri,
+            @Nullable String mimeType,
+            long sizeBytes
+    ) {
+        int fileId = nextFileId++;
+        SharedFile file = new SharedFile(name, uri, mimeType, Math.max(0L, sizeBytes), false, fileId);
+        sharedFiles.add(file);
+        shareServer.addSharedFile(file);
+        chatEventChannel.publishFileOffer(
+                "PHONE",
+                peerName,
+                name,
+                file.getSizeBytes(),
+                mimeType,
+                "/get-file?id=" + fileId
+        );
+        return file;
     }
 
     public void setDownloadProgressListener(ShareServerEventListener listener) {
@@ -98,6 +124,7 @@ public final class ShareSessionManager {
     public ShareSession endSession() {
         stopSharing();
         sharedFiles.clear();
+        nextFileId = 0;
         shareServer.setSharedFiles(sharedFiles);
         serverUrl = null;
         return currentSession();

@@ -34,10 +34,11 @@ public class FileDownloadEndpoint implements HttpEndpoint {
 
         if (idParameters != null && !idParameters.isEmpty()) {
             try {
-                int index = Integer.parseInt(idParameters.get(0));
-                if (index >= 0 && index < sharedFiles.size()) {
-                    SharedFile selectedFile = sharedFiles.get(index);
-                    return FileDownloadResponseFactory.create(context, selectedFile, progressListener);
+                int targetId = Integer.parseInt(idParameters.get(0));
+                for (SharedFile file : sharedFiles) {
+                    if (file.getId() == targetId) {
+                        return FileDownloadResponseFactory.create(context, file, progressListener);
+                    }
                 }
             } catch (NumberFormatException ignored) {
             }

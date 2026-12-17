@@ -81,6 +81,25 @@ public class ShareServerChatTest {
         assertTrue(pollResponse.get().contains("\"text\":\"From phone\""));
     }
 
+    @Test
+    public void getEvents_includesPublishedFileOfferMetadata() throws Exception {
+        ChatEvent offer = server.getChatEventChannel().publishFileOffer(
+                "PHONE",
+                "Danis-PC",
+                "report.pdf",
+                4096,
+                "application/pdf",
+                "/get-file?id=3"
+        );
+        assertEquals(1L, offer.seq);
+
+        String response = request("GET", "/api/chat/events?since=0&waitMs=0", null, null, 200);
+        assertTrue(response.contains("\"type\":\"FILE_OFFER\""));
+        assertTrue(response.contains("\"fileName\":\"report.pdf\""));
+        assertTrue(response.contains("\"sizeBytes\":4096"));
+        assertTrue(response.contains("\"downloadPath\":\"/get-file?id=3\""));
+    }
+
     private String request(String method, String path, String contentType, String body, int expectedStatus) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(
                 "http://localhost:" + server.getListeningPort() + path

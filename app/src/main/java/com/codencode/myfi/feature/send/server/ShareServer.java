@@ -9,14 +9,14 @@ import com.codencode.myfi.feature.receive.data.IncomingFileRepository;
 import com.codencode.myfi.feature.send.domain.SharedFile;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import fi.iki.elonen.NanoHTTPD;
 
 public class ShareServer extends NanoHTTPD {
-    private final List<SharedFile> sharedFiles = new ArrayList<>();
+    private final List<SharedFile> sharedFiles = new CopyOnWriteArrayList<>();
     private final ChatEventChannel chatEventChannel;
     private final Map<String, HttpEndpoint> routes;
     private ShareServerEventListener eventListener;
@@ -44,7 +44,17 @@ public class ShareServer extends NanoHTTPD {
         routes = ShareRouteRegistry.create(
                 context,
                 sharedFiles,
-                this::notifyDownloadProgress,
+                new ShareServerEventListener() {
+                    @Override
+                    public void onDownloadProgress(int percentage, String speed) {
+                        notifyDownloadProgress(percentage, speed);
+                    }
+
+                    @Override
+                    public void onFileDownloadProgress(int fileId, int percentage, String speed) {
+                        notifyFileDownloadProgress(fileId, percentage, speed);
+                    }
+                },
                 incomingFiles,
                 chatEventChannel
         );
@@ -81,6 +91,10 @@ public class ShareServer extends NanoHTTPD {
         sharedFiles.addAll(files);
     }
 
+    public void addSharedFile(SharedFile file) {
+        sharedFiles.add(file);
+    }
+
     public void setDownloadProgressListener(ShareServerEventListener listener) {
         eventListener = listener;
     }
@@ -88,6 +102,12 @@ public class ShareServer extends NanoHTTPD {
     private void notifyDownloadProgress(int percentage, String speed) {
         if (eventListener != null) {
             eventListener.onDownloadProgress(percentage, speed);
+        }
+    }
+
+    private void notifyFileDownloadProgress(int fileId, int percentage, String speed) {
+        if (eventListener != null) {
+            eventListener.onFileDownloadProgress(fileId, percentage, speed);
         }
     }
 }
