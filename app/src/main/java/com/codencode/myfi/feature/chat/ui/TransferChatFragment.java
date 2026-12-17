@@ -20,13 +20,17 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.documentfile.provider.DocumentFile;
 import androidx.fragment.app.Fragment;
+import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.codencode.myfi.R;
 import com.codencode.myfi.core.format.FileSizeFormatter;
+import com.codencode.myfi.feature.chat.server.ChatEvent;
+import com.codencode.myfi.feature.chat.server.ChatEventChannel;
 import com.codencode.myfi.feature.history.data.TransferHistoryStore;
 import com.codencode.myfi.feature.history.data.TransferRecord;
+import com.codencode.myfi.feature.send.ui.SendViewModel;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +42,8 @@ public class TransferChatFragment extends Fragment {
     private final Handler progressHandler = new Handler(Looper.getMainLooper());
 
     private TransferHistoryStore historyStore;
+    private ChatEventChannel chatEventChannel;
+    private ChatEventChannel.EventListener chatEventListener;
     private RecyclerView chatRecycler;
     private TransferChatAdapter adapter;
     private EditText chatInput;
@@ -84,12 +90,17 @@ public class TransferChatFragment extends Fragment {
         deviceNameText.setText(deviceName);
 
         historyStore = new TransferHistoryStore(requireContext());
+        chatEventChannel = new ViewModelProvider(requireActivity())
+                .get(SendViewModel.class)
+                .getChatEventChannel();
         chatRecycler = view.findViewById(R.id.rv_chat_messages);
         chatInput = view.findViewById(R.id.et_chat_input);
 
         applyBottomDockInsets(view.findViewById(R.id.chat_bottom_dock));
         setupRecyclerView();
+        long initialSeq = chatEventChannel.getLatestSeq();
         loadPersistedMessages();
+        subscribeToLiveEvents(initialSeq);
         configureActions(view);
     }
 
@@ -120,7 +131,11 @@ public class TransferChatFragment extends Fragment {
         List<ChatMessage> loaded = new ArrayList<>();
         for (TransferRecord record : records) {
             if (record.kind == TransferRecord.Kind.LINK) {
-                loaded.add(ChatMessage.outgoingText(record.title, "Sent ✓✓"));
+                if (record.direction == TransferRecord.Direction.RECEIVED) {
+                    loaded.add(ChatMessage.incomingText(record.title, "Received"));
+                } else {
+                    loaded.add(ChatMessage.outgoingText(record.title, "Sent ✓✓"));
+                }
             } else if (record.direction == TransferRecord.Direction.RECEIVED) {
                 loaded.add(ChatMessage.incomingFile(
                         record.title,
@@ -162,6 +177,37 @@ public class TransferChatFragment extends Fragment {
         });
     }
 
+    private void subscribeToLiveEvents(long initialSeq) {
+        chatEventListener = event -> {
+            if (!isEventForThisChat(event)) {
+                return;
+            }
+            if (event.seq <= initialSeq) {
+                return;
+            }
+            progressHandler.post(() -> {
+                if (!isAdded()) {
+                    return;
+                }
+                if (event.type == ChatEvent.Type.TEXT && !"PHONE".equalsIgnoreCase(event.sender)) {
+                    adapter.addMessage(ChatMessage.incomingText(event.text, "Received"));
+                    scrollToBottom();
+                }
+            });
+        };
+        chatEventChannel.addListener(chatEventListener);
+    }
+
+    private boolean isEventForThisChat(@NonNull ChatEvent event) {
+        if (event.peerName == null || event.peerName.trim().isEmpty()) {
+            return true;
+        }
+        String peer = event.peerName.trim();
+        return peer.equalsIgnoreCase(deviceName)
+                || "Desktop".equalsIgnoreCase(peer)
+                || "All".equalsIgnoreCase(peer);
+    }
+
     private void sendTextMessage() {
         String text = chatInput.getText().toString().trim();
         if (text.isEmpty()) {
@@ -176,6 +222,9 @@ public class TransferChatFragment extends Fragment {
                 TransferRecord.Kind.LINK,
                 null
         );
+        if (chatEventChannel != null) {
+            chatEventChannel.publishText("PHONE", deviceName, text);
+        }
         adapter.addMessage(ChatMessage.outgoingText(text, "Sent ✓✓"));
         scrollToBottom();
     }
@@ -313,6 +362,10 @@ public class TransferChatFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (chatEventChannel != null && chatEventListener != null) {
+            chatEventChannel.removeListener(chatEventListener);
+            chatEventListener = null;
+        }
         progressHandler.removeCallbacksAndMessages(null);
         super.onDestroyView();
     }

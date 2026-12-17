@@ -8,6 +8,7 @@ import androidx.annotation.NonNull;
 
 import com.codencode.myfi.core.network.LocalAddressProvider;
 import com.codencode.myfi.core.storage.MyFiPreferences;
+import com.codencode.myfi.feature.chat.server.ChatEventChannel;
 import com.codencode.myfi.feature.send.data.SafShareFolderRepository;
 import com.codencode.myfi.feature.send.data.ShareFolderRepository;
 import com.codencode.myfi.feature.send.domain.ShareSession;
@@ -23,6 +24,7 @@ public final class ShareSessionManager {
     private final Context appContext;
     private final MyFiPreferences preferences;
     private final ShareFolderRepository folderRepository;
+    private final ChatEventChannel chatEventChannel = new ChatEventChannel();
     private final List<SharedFile> sharedFiles = new ArrayList<>();
 
     private ShareServer shareServer;
@@ -36,7 +38,12 @@ public final class ShareSessionManager {
         preferences = new MyFiPreferences(appContext);
         folderRepository = new SafShareFolderRepository(appContext);
         activePort = preferences.getServerPort();
-        shareServer = new ShareServer(activePort, appContext);
+        shareServer = new ShareServer(activePort, appContext, chatEventChannel);
+    }
+
+    @NonNull
+    public ChatEventChannel getChatEventChannel() {
+        return chatEventChannel;
     }
 
     public ShareSession startSharing() throws IOException {
@@ -44,7 +51,7 @@ public final class ShareSessionManager {
             int configuredPort = preferences.getServerPort();
             if (shareServer == null || activePort != configuredPort) {
                 activePort = configuredPort;
-                shareServer = new ShareServer(activePort, appContext);
+                shareServer = new ShareServer(activePort, appContext, chatEventChannel);
                 if (progressListener != null) {
                     shareServer.setDownloadProgressListener(progressListener);
                 }

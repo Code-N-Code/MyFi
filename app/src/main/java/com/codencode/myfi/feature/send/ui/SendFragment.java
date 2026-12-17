@@ -116,7 +116,7 @@ public class SendFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
-        viewModel = new ViewModelProvider(this).get(SendViewModel.class);
+        viewModel = new ViewModelProvider(requireActivity()).get(SendViewModel.class);
         bindViews(view);
         configureActions(view);
         populateDeviceAndStorageInfo();

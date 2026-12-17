@@ -11,6 +11,10 @@ import androidx.lifecycle.MutableLiveData;
 
 import com.codencode.myfi.core.network.QrCodeGenerator;
 import com.codencode.myfi.core.storage.MyFiPreferences;
+import com.codencode.myfi.feature.chat.server.ChatEvent;
+import com.codencode.myfi.feature.chat.server.ChatEventChannel;
+import com.codencode.myfi.feature.history.data.TransferHistoryStore;
+import com.codencode.myfi.feature.history.data.TransferRecord;
 import com.codencode.myfi.feature.send.ShareSessionManager;
 import com.codencode.myfi.feature.send.domain.ShareSession;
 import com.codencode.myfi.feature.send.domain.TransferProgress;
@@ -24,7 +28,9 @@ public class SendViewModel extends AndroidViewModel {
 
     private final ShareSessionManager sessionManager;
     private final MyFiPreferences preferences;
+    private final TransferHistoryStore historyStore;
     private final MutableLiveData<SendUiState> uiState = new MutableLiveData<>();
+    private final ChatEventChannel.EventListener chatListener = this::onChatEventReceived;
 
     private ShareSession shareSession;
     private Bitmap qrCode;
@@ -34,10 +40,17 @@ public class SendViewModel extends AndroidViewModel {
     public SendViewModel(@NonNull Application application) {
         super(application);
         preferences = new MyFiPreferences(application);
+        historyStore = new TransferHistoryStore(application);
         sessionManager = new ShareSessionManager(application);
         sessionManager.setDownloadProgressListener(this::onDownloadProgress);
+        sessionManager.getChatEventChannel().addListener(chatListener);
         shareSession = sessionManager.stopSharing();
         publishState();
+    }
+
+    @NonNull
+    public ChatEventChannel getChatEventChannel() {
+        return sessionManager.getChatEventChannel();
     }
 
     @NonNull
@@ -46,7 +59,7 @@ public class SendViewModel extends AndroidViewModel {
     }
 
     public void onScreenStarted() {
-        if (preferences.isAutoStartEnabled()) {
+        if (preferences.isAutoStartEnabled() && !shareSession.isServerRunning()) {
             startServer();
         }
     }
@@ -85,8 +98,25 @@ public class SendViewModel extends AndroidViewModel {
 
     @Override
     protected void onCleared() {
+        sessionManager.getChatEventChannel().removeListener(chatListener);
         sessionManager.endSession();
         super.onCleared();
+    }
+
+    private void onChatEventReceived(ChatEvent event) {
+        if (event.type == ChatEvent.Type.TEXT && !"PHONE".equalsIgnoreCase(event.sender)) {
+            String peer = event.peerName != null && !event.peerName.trim().isEmpty()
+                    ? event.peerName.trim()
+                    : "Desktop";
+            historyStore.addRecord(
+                    event.text,
+                    peer,
+                    0L,
+                    TransferRecord.Direction.RECEIVED,
+                    TransferRecord.Kind.LINK,
+                    null
+            );
+        }
     }
 
     private void onDownloadProgress(int percentage, String speed) {

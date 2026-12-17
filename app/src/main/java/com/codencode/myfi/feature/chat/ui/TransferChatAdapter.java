@@ -24,6 +24,7 @@ public class TransferChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
     private static final int TYPE_OUTGOING_FILE = 0;
     private static final int TYPE_INCOMING_FILE = 1;
     private static final int TYPE_OUTGOING_TEXT = 2;
+    private static final int TYPE_INCOMING_TEXT = 3;
 
     private final List<ChatMessage> messages = new ArrayList<>();
     private final OnIncomingOpenListener openListener;
@@ -56,6 +57,9 @@ public class TransferChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         if (type == ChatMessage.Type.OUTGOING_TEXT) {
             return TYPE_OUTGOING_TEXT;
         }
+        if (type == ChatMessage.Type.INCOMING_TEXT) {
+            return TYPE_INCOMING_TEXT;
+        }
         return TYPE_OUTGOING_FILE;
     }
 
@@ -68,6 +72,9 @@ public class TransferChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
         }
         if (viewType == TYPE_OUTGOING_TEXT) {
             return new OutgoingTextHolder(inflater.inflate(R.layout.item_chat_outgoing_text, parent, false));
+        }
+        if (viewType == TYPE_INCOMING_TEXT) {
+            return new IncomingTextHolder(inflater.inflate(R.layout.item_chat_incoming_text, parent, false));
         }
         return new OutgoingFileHolder(inflater.inflate(R.layout.item_chat_outgoing_file, parent, false));
     }
@@ -95,6 +102,10 @@ public class TransferChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             inHolder.openButton.setOnClickListener(v -> openListener.onOpenClicked(msg));
         } else if (holder instanceof OutgoingTextHolder) {
             OutgoingTextHolder textHolder = (OutgoingTextHolder) holder;
+            textHolder.text.setText(msg.title);
+            textHolder.badge.setText(msg.subtitle);
+        } else if (holder instanceof IncomingTextHolder) {
+            IncomingTextHolder textHolder = (IncomingTextHolder) holder;
             textHolder.text.setText(msg.title);
             textHolder.badge.setText(msg.subtitle);
         }
@@ -147,6 +158,17 @@ public class TransferChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewH
             super(itemView);
             text = itemView.findViewById(R.id.tv_chat_out_text);
             badge = itemView.findViewById(R.id.tv_chat_out_text_badge);
+        }
+    }
+
+    static final class IncomingTextHolder extends RecyclerView.ViewHolder {
+        final TextView text;
+        final TextView badge;
+
+        IncomingTextHolder(@NonNull View itemView) {
+            super(itemView);
+            text = itemView.findViewById(R.id.tv_chat_in_text);
+            badge = itemView.findViewById(R.id.tv_chat_in_text_badge);
         }
     }
 }

@@ -7,7 +7,8 @@ public final class ChatMessage {
     public enum Type {
         OUTGOING_FILE,
         INCOMING_FILE,
-        OUTGOING_TEXT
+        OUTGOING_TEXT,
+        INCOMING_TEXT
     }
 
     public final Type type;
@@ -50,5 +51,9 @@ public final class ChatMessage {
 
     public static ChatMessage outgoingText(String text, String badge) {
         return new ChatMessage(Type.OUTGOING_TEXT, text, badge, 0, 100, true);
+    }
+
+    public static ChatMessage incomingText(String text, String badge) {
+        return new ChatMessage(Type.INCOMING_TEXT, text, badge, 0, 100, true);
     }
 }
