@@ -4,6 +4,7 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -11,33 +12,27 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.codencode.myfi.R;
+import com.codencode.myfi.feature.discovery.data.TrustedDevice;
+import com.codencode.myfi.feature.discovery.data.TrustedDevicesStore;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import com.google.android.material.button.MaterialButton;
 
-import java.util.Arrays;
 import java.util.List;
 
 public class TrustedDevicesBottomSheet extends BottomSheetDialogFragment {
 
-    public interface OnDeviceSelectedListener {
+    public interface Listener {
         void onDeviceSelected(@NonNull String deviceName);
+
+        void onDevicesChanged();
     }
 
-    private static final class TrustedDevice {
-        final String name;
-        final String status;
-        final boolean nearby;
+    private Listener listener;
+    private TrustedDevicesStore store;
+    private LinearLayout listContainer;
+    private TextView emptyText;
 
-        TrustedDevice(String name, String status, boolean nearby) {
-            this.name = name;
-            this.status = status;
-            this.nearby = nearby;
-        }
-    }
-
-    private OnDeviceSelectedListener listener;
-
-    public void setOnDeviceSelectedListener(@Nullable OnDeviceSelectedListener listener) {
+    public void setListener(@Nullable Listener listener) {
         this.listener = listener;
     }
 
@@ -55,15 +50,25 @@ public class TrustedDevicesBottomSheet extends BottomSheetDialogFragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
-        LinearLayout listContainer = view.findViewById(R.id.trusted_devices_container);
-        LayoutInflater inflater = LayoutInflater.from(requireContext());
+        store = new TrustedDevicesStore(requireContext());
+        listContainer = view.findViewById(R.id.trusted_devices_container);
+        emptyText = view.findViewById(R.id.tv_trusted_empty);
 
-        // Placeholder paired devices until persistent pairing is wired
-        List<TrustedDevice> devices = Arrays.asList(
-                new TrustedDevice("Danis-PC", "Nearby · Ready to connect", true),
-                new TrustedDevice("Work-Laptop", "Offline · Last seen 2h ago", false),
-                new TrustedDevice("Studio-PC", "Offline · Last seen 3d ago", false)
-        );
+        renderDevices();
+    }
+
+    private void renderDevices() {
+        listContainer.removeAllViews();
+        List<TrustedDevice> devices = store.getDevices();
+
+        if (devices.isEmpty()) {
+            emptyText.setVisibility(View.VISIBLE);
+            return;
+        }
+
+        emptyText.setVisibility(View.GONE);
+        LayoutInflater inflater = LayoutInflater.from(requireContext());
+        long now = System.currentTimeMillis();
 
         for (TrustedDevice device : devices) {
             View itemView = inflater.inflate(R.layout.item_trusted_device, listContainer, false);
@@ -71,16 +76,26 @@ public class TrustedDevicesBottomSheet extends BottomSheetDialogFragment {
             TextView statusText = itemView.findViewById(R.id.tv_device_status);
             View dotView = itemView.findViewById(R.id.view_device_dot);
             MaterialButton openButton = itemView.findViewById(R.id.btn_device_open_chat);
+            ImageButton removeButton = itemView.findViewById(R.id.btn_device_remove);
 
+            boolean recentlySeen = (now - device.lastSeenMillis) < 5 * 60_000L;
             nameText.setText(device.name);
-            statusText.setText(device.status);
-            dotView.setBackgroundResource(device.nearby ? R.drawable.bg_dot_green : R.drawable.bg_pill_muted);
+            statusText.setText("Last seen " + device.formatLastSeen(now));
+            dotView.setBackgroundResource(recentlySeen ? R.drawable.bg_dot_green : R.drawable.bg_pill_muted);
 
             openButton.setOnClickListener(v -> {
                 if (listener != null) {
                     listener.onDeviceSelected(device.name);
                 }
                 dismiss();
+            });
+
+            removeButton.setOnClickListener(v -> {
+                store.removeDevice(device.id);
+                if (listener != null) {
+                    listener.onDevicesChanged();
+                }
+                renderDevices();
             });
 
             listContainer.addView(itemView);

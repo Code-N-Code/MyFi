@@ -30,11 +30,17 @@ public class BleGattServerManager implements GattServerManager {
 
     private BluetoothGattServer gattServer;
     private ConnectionInfoProvider connectionInfoProvider;
+    private ClientConnectedListener clientConnectedListener;
 
     public BleGattServerManager(Context context) {
         this.context = context.getApplicationContext();
         this.bluetoothManager = (BluetoothManager) this.context.getSystemService(Context.BLUETOOTH_SERVICE);
         this.bluetoothAdapter = this.bluetoothManager != null ? this.bluetoothManager.getAdapter() : null;
+    }
+
+    @Override
+    public void setClientConnectedListener(ClientConnectedListener listener) {
+        this.clientConnectedListener = listener;
     }
 
     @SuppressLint("MissingPermission") // Permission is verified by BleValidator.isReadyForGattServer
@@ -119,6 +125,24 @@ public class BleGattServerManager implements GattServerManager {
                     : Arrays.copyOfRange(fullBytes, offset, fullBytes.length);
 
             gattServer.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, responseBytes);
+
+            if (offset == 0 && clientConnectedListener != null && device != null) {
+                String name = resolveClientName(device);
+                String id = device.getAddress() != null ? device.getAddress() : name;
+                clientConnectedListener.onClientConnected(id, name);
+            }
         }
     };
+
+    @SuppressLint("MissingPermission") // Permission is verified before opening the GATT server
+    private String resolveClientName(BluetoothDevice device) {
+        try {
+            String btName = device.getName();
+            if (btName != null && !btName.trim().isEmpty()) {
+                return btName.trim();
+            }
+        } catch (SecurityException ignored) {
+        }
+        return "MyFi Desktop";
+    }
 }

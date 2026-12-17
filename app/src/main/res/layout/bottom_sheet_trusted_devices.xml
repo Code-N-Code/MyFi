@@ -38,4 +38,16 @@
         android:layout_height="wrap_content"
         android:orientation="vertical" />
 
+    <TextView
+        android:id="@+id/tv_trusted_empty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_bento_card_peach"
+        android:padding="18dp"
+        android:text="No trusted devices yet.\nOpen MyFi Desktop on your PC and click Connect Device to pair automatically."
+        android:textAlignment="center"
+        android:textColor="@color/myfi_text_secondary"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
 </LinearLayout>

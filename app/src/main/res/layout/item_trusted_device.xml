@@ -34,6 +34,8 @@
             android:id="@+id/tv_device_name"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:textColor="@color/myfi_text_primary"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -74,5 +76,17 @@
         android:textSize="12sp"
         app:backgroundTint="@color/myfi_orange"
         app:cornerRadius="18dp" />
+
+    <ImageButton
+        android:id="@+id/btn_device_remove"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_marginStart="6dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="Remove device"
+        android:padding="7dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_trash"
+        app:tint="@color/myfi_text_muted" />
 
 </LinearLayout>

@@ -30,13 +30,17 @@ import com.codencode.myfi.R;
 import com.codencode.myfi.core.permission.PermissionRequester;
 import com.codencode.myfi.core.storage.MyFiPreferences;
 import com.codencode.myfi.feature.discovery.broadcast.BleDeviceBroadcaster;
+import com.codencode.myfi.feature.discovery.data.TrustedDevice;
+import com.codencode.myfi.feature.discovery.data.TrustedDevicesStore;
 import com.codencode.myfi.feature.discovery.gatt.BleGattServerManager;
 import com.codencode.myfi.feature.discovery.gatt.GattServerManager;
 import com.codencode.myfi.feature.discovery.util.BlePermissionHelper;
 import com.codencode.myfi.feature.send.domain.ShareSession;
 import com.codencode.myfi.feature.send.domain.TransferProgress;
+import com.google.android.material.button.MaterialButton;
 
 import java.io.File;
+import java.util.List;
 
 public class SendFragment extends Fragment {
     private static final String TAG = "ShareServer";
@@ -57,11 +61,15 @@ public class SendFragment extends Fragment {
     private TextView activitySubtitleText;
     private TextView activityBadgeText;
     private ProgressBar transferProgressBar;
+    private TextView trustedAllBadge;
+    private TextView trustedSubtitleText;
+    private MaterialButton openChatButton;
 
     private BleDeviceBroadcaster bleBroadcaster;
     private GattServerManager gattServerManager;
     private PermissionRequester permissionRequester;
     private MyFiPreferences preferences;
+    private TrustedDevicesStore trustedDevicesStore;
     private boolean serverRunning;
     private volatile String currentServerUrl;
     @Nullable
@@ -75,8 +83,15 @@ public class SendFragment extends Fragment {
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         preferences = new MyFiPreferences(requireContext());
+        trustedDevicesStore = new TrustedDevicesStore(requireContext());
         bleBroadcaster = new BleDeviceBroadcaster(requireContext());
         gattServerManager = new BleGattServerManager(requireContext());
+        gattServerManager.setClientConnectedListener((deviceId, deviceName) -> {
+            trustedDevicesStore.saveOrUpdateDevice(deviceId, deviceName);
+            if (getActivity() != null) {
+                getActivity().runOnUiThread(this::refreshTrustedDevicesCard);
+            }
+        });
         permissionRequester = new PermissionRequester(this);
     }
 
@@ -88,6 +103,7 @@ public class SendFragment extends Fragment {
         bindViews(view);
         configureActions(view);
         populateDeviceAndStorageInfo();
+        refreshTrustedDevicesCard();
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
         viewModel.onScreenStarted();
     }
@@ -106,6 +122,9 @@ public class SendFragment extends Fragment {
         activitySubtitleText = view.findViewById(R.id.tv_activity_subtitle);
         activityBadgeText = view.findViewById(R.id.tv_activity_badge);
         transferProgressBar = view.findViewById(R.id.transfer_progress_bar);
+        trustedAllBadge = view.findViewById(R.id.tv_trusted_all);
+        trustedSubtitleText = view.findViewById(R.id.tv_trusted_subtitle);
+        openChatButton = view.findViewById(R.id.btn_open_chat);
     }
 
     private void configureActions(View view) {
@@ -113,8 +132,7 @@ public class SendFragment extends Fragment {
 
         View.OnClickListener openTrustedSheet = ignored -> showTrustedDevicesSheet();
         view.findViewById(R.id.card_trusted_devices).setOnClickListener(openTrustedSheet);
-        view.findViewById(R.id.tv_trusted_all).setOnClickListener(openTrustedSheet);
-        view.findViewById(R.id.btn_open_chat).setOnClickListener(ignored -> openTransferChat("Danis-PC"));
+        trustedAllBadge.setOnClickListener(openTrustedSheet);
 
         View.OnClickListener expandQr = ignored -> showFullscreenQrDialog();
         view.findViewById(R.id.btn_expand_qr).setOnClickListener(expandQr);
@@ -229,9 +247,39 @@ public class SendFragment extends Fragment {
         Log.d(TAG, "Server started at " + serverUrl);
     }
 
+    private void refreshTrustedDevicesCard() {
+        if (!isAdded()) {
+            return;
+        }
+        List<TrustedDevice> devices = trustedDevicesStore.getDevices();
+        if (devices.isEmpty()) {
+            trustedAllBadge.setText("All (0)");
+            trustedSubtitleText.setText("No paired PCs yet");
+            openChatButton.setText("Pair Desktop");
+            openChatButton.setOnClickListener(ignored -> showTrustedDevicesSheet());
+            return;
+        }
+
+        TrustedDevice latest = devices.get(0);
+        trustedAllBadge.setText("All (" + devices.size() + ") ›");
+        trustedSubtitleText.setText(latest.name + " · " + latest.formatLastSeen(System.currentTimeMillis()));
+        openChatButton.setText("Open Chat");
+        openChatButton.setOnClickListener(ignored -> openTransferChat(latest.name));
+    }
+
     private void showTrustedDevicesSheet() {
         TrustedDevicesBottomSheet sheet = new TrustedDevicesBottomSheet();
-        sheet.setOnDeviceSelectedListener(this::openTransferChat);
+        sheet.setListener(new TrustedDevicesBottomSheet.Listener() {
+            @Override
+            public void onDeviceSelected(@NonNull String deviceName) {
+                openTransferChat(deviceName);
+            }
+
+            @Override
+            public void onDevicesChanged() {
+                refreshTrustedDevicesCard();
+            }
+        });
         sheet.show(getChildFragmentManager(), "trusted_devices_sheet");
     }
 
