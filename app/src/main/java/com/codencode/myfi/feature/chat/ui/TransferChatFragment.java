@@ -78,7 +78,7 @@ public class TransferChatFragment extends Fragment {
         }
     }
 
-    private ActivityResultLauncher<String> multiFilePicker;
+    private ActivityResultLauncher<String[]> multiFilePicker;
     private ActivityResultLauncher<Uri> folderPicker;
 
     public TransferChatFragment() {
@@ -101,7 +101,7 @@ public class TransferChatFragment extends Fragment {
         }
 
         multiFilePicker = registerForActivityResult(
-                new ActivityResultContracts.GetMultipleContents(),
+                new ActivityResultContracts.OpenMultipleDocuments(),
                 this::onFilesPicked
         );
 
@@ -192,11 +192,11 @@ public class TransferChatFragment extends Fragment {
         view.findViewById(R.id.btn_chat_back).setOnClickListener(closeChat);
         view.findViewById(R.id.btn_chat_disconnect).setOnClickListener(closeChat);
 
-        view.findViewById(R.id.chip_pick_photos).setOnClickListener(v -> multiFilePicker.launch("image/*"));
-        view.findViewById(R.id.chip_pick_videos).setOnClickListener(v -> multiFilePicker.launch("video/*"));
-        view.findViewById(R.id.chip_pick_audio).setOnClickListener(v -> multiFilePicker.launch("audio/*"));
-        view.findViewById(R.id.chip_pick_files).setOnClickListener(v -> multiFilePicker.launch("*/*"));
-        view.findViewById(R.id.btn_chat_attach).setOnClickListener(v -> multiFilePicker.launch("*/*"));
+        view.findViewById(R.id.chip_pick_photos).setOnClickListener(v -> multiFilePicker.launch(new String[]{"image/*"}));
+        view.findViewById(R.id.chip_pick_videos).setOnClickListener(v -> multiFilePicker.launch(new String[]{"video/*"}));
+        view.findViewById(R.id.chip_pick_audio).setOnClickListener(v -> multiFilePicker.launch(new String[]{"audio/*"}));
+        view.findViewById(R.id.chip_pick_files).setOnClickListener(v -> multiFilePicker.launch(new String[]{"*/*"}));
+        view.findViewById(R.id.btn_chat_attach).setOnClickListener(v -> multiFilePicker.launch(new String[]{"*/*"}));
         view.findViewById(R.id.chip_pick_folder).setOnClickListener(v -> folderPicker.launch(null));
 
         view.findViewById(R.id.btn_chat_send).setOnClickListener(v -> sendTextMessage());
