@@ -8,16 +8,13 @@ import com.codencode.myfi.core.http.HttpEndpoint;
 import com.codencode.myfi.feature.chat.server.ActiveTransferRegistry;
 import com.codencode.myfi.feature.chat.server.ChatEventChannel;
 import com.codencode.myfi.feature.receive.data.IncomingFileRepository;
+import com.codencode.myfi.feature.receive.data.IncomingFileRepository.PendingIncomingFile;
 import com.codencode.myfi.feature.receive.domain.IncomingFile;
 import com.codencode.myfi.feature.receive.domain.ReceiveResult;
 import com.codencode.myfi.feature.send.server.ShareServerEventListener;
 
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.FilterOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -35,6 +32,7 @@ import org.apache.commons.io.input.BoundedInputStream;
 import fi.iki.elonen.NanoHTTPD.IHTTPSession;
 import fi.iki.elonen.NanoHTTPD.Method;
 import fi.iki.elonen.NanoHTTPD.Response;
+import fi.iki.elonen.NanoHTTPD.Response.IStatus;
 import fi.iki.elonen.NanoHTTPD.Response.Status;
 
 /** Receives files sent as repeated multipart fields named {@code files}. */
@@ -124,6 +122,10 @@ public final class FileUploadEndpoint implements HttpEndpoint {
                 ? peerHeader.trim() : "Desktop";
         long hintedFileSize = parsePositiveLong(headers.get("x-myfi-file-size"));
         String requestedUploadId = headers.get("x-myfi-upload-id");
+        long requiredBytes = hintedFileSize > 0L ? hintedFileSize : requestSize;
+        if (!incomingFiles.hasSufficientSpace(requiredBytes)) {
+            return error(INSUFFICIENT_STORAGE, "Not enough free storage space to save this upload");
+        }
 
         List<StagedFile> stagedFiles = new ArrayList<>();
         StagedFile inFlightFile = null;
@@ -158,12 +160,12 @@ public final class FileUploadEndpoint implements HttpEndpoint {
                         ? hintedFileSize
                         : Math.max(1L, requestSize - body.getCount());
 
-                File temporaryFile = File.createTempFile("myfi-upload-", ".tmp");
-                inFlightFile = new StagedFile(uploadId, fileName, mimeType, expectedBytes, temporaryFile);
+                PendingIncomingFile pendingFile = incomingFiles.openForWrite(fileName, mimeType);
+                inFlightFile = new StagedFile(uploadId, fileName, mimeType, expectedBytes, pendingFile);
                 stagedFiles.add(inFlightFile);
 
                 AtomicBoolean cancelledFlag = new AtomicBoolean(false);
-                OutputStream rawOut = new FileOutputStream(temporaryFile);
+                OutputStream rawOut = pendingFile.openOutputStream();
                 if (activeTransfers != null && !activeTransfers.register(uploadId, () -> {
                     cancelledFlag.set(true);
                     try {
@@ -176,6 +178,7 @@ public final class FileUploadEndpoint implements HttpEndpoint {
                     }
                 })) {
                     rawOut.close();
+                    pendingFile.abort();
                     return error(Status.CONFLICT, "Transfer cancelled");
                 }
 
@@ -197,6 +200,7 @@ public final class FileUploadEndpoint implements HttpEndpoint {
                     }
                 }
                 if (cancelledFlag.get() || (activeTransfers != null && activeTransfers.isCancelled(uploadId))) {
+                    pendingFile.abort();
                     return error(Status.CONFLICT, "Transfer cancelled");
                 }
                 inFlightFile = null;
@@ -229,9 +233,7 @@ public final class FileUploadEndpoint implements HttpEndpoint {
             return error(Status.BAD_REQUEST, "Could not read or stage the multipart upload");
         } finally {
             for (StagedFile file : stagedFiles) {
-                if (!file.data.delete()) {
-                    LOGGER.warning("Could not remove a temporary upload file");
-                }
+                file.pendingFile.abort();
             }
         }
     }
@@ -257,8 +259,8 @@ public final class FileUploadEndpoint implements HttpEndpoint {
     private Response results(List<StagedFile> stagedFiles, String peerName) {
         JsonWriter uploads = new JsonWriter().beginArray();
         for (StagedFile file : stagedFiles) {
-            long sizeBytes = file.data.length();
-            ReceiveResult result = save(file);
+            long sizeBytes = file.pendingFile.getBytesWritten();
+            ReceiveResult result = file.pendingFile.commit();
             uploads.beginObject()
                     .field("originalFileName", result.getOriginalFileName())
                     .field("success", result.isSuccess());
@@ -354,19 +356,23 @@ public final class FileUploadEndpoint implements HttpEndpoint {
         }
     }
 
-    private ReceiveResult save(StagedFile file) {
-        try (InputStream input = new FileInputStream(file.data)) {
-            return incomingFiles.save(new IncomingFile(file.name, null, file.data.length(), input));
-        } catch (IOException exception) {
-            return ReceiveResult.failure(IncomingFile.sanitizeFileName(file.name), "Could not read the uploaded file");
+    private static final IStatus INSUFFICIENT_STORAGE = new IStatus() {
+        @Override
+        public String getDescription() {
+            return "507 Insufficient Storage";
         }
-    }
+
+        @Override
+        public int getRequestStatus() {
+            return 507;
+        }
+    };
 
     private static Response uploadTooLarge() {
         return error(Status.PAYLOAD_TOO_LARGE, "The total file size must be 3 GB or less");
     }
 
-    private static Response error(Status status, String message) {
+    private static Response error(IStatus status, String message) {
         String body = new JsonWriter().beginObject().field("error", message).endObject().toString();
         Response response = newFixedLengthResponse(status, JSON, body);
         response.closeConnection(true);
@@ -440,14 +446,14 @@ public final class FileUploadEndpoint implements HttpEndpoint {
         private final String name;
         private final String mimeType;
         private final long expectedBytes;
-        private final File data;
+        private final PendingIncomingFile pendingFile;
 
-        private StagedFile(String uploadId, String name, String mimeType, long expectedBytes, File data) {
+        private StagedFile(String uploadId, String name, String mimeType, long expectedBytes, PendingIncomingFile pendingFile) {
             this.uploadId = uploadId;
             this.name = name;
             this.mimeType = mimeType;
             this.expectedBytes = expectedBytes;
-            this.data = data;
+            this.pendingFile = pendingFile;
         }
     }
 }
