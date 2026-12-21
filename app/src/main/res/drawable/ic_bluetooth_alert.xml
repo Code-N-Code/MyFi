@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@color/myfi_orange"
+        android:pathData="M13,5.83l1.88,1.88l-1.88,1.88V5.83zM13,18.17v-3.76l1.88,1.88L13,18.17zM11,14.59L6.41,10L5,11.41L10.59,17L11,16.59V22h1l4.71,-4.71L13.41,14l3.3,-3.29L12,6h-1v5.41l-0.41,-0.41L11,14.59zM17.71,7.71L12,2h-1v7.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L11,14.41V22h1l5.71,-5.71l-4.3,-4.29L17.71,7.71z" />
+</vector>

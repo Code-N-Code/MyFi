@@ -1,12 +1,22 @@
 package com.codencode.myfi.feature.send.ui;
 
+import android.Manifest;
+import android.bluetooth.BluetoothAdapter;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.net.ConnectivityManager;
+import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.StatFs;
+import android.provider.Settings;
 import android.text.format.Formatter;
 import android.util.Log;
 import android.view.LayoutInflater;
@@ -28,6 +38,7 @@ import androidx.lifecycle.ViewModelProvider;
 import com.codencode.myfi.MainActivity;
 import com.codencode.myfi.R;
 import com.codencode.myfi.core.format.FileSizeFormatter;
+import com.codencode.myfi.core.network.LocalAddressProvider;
 import com.codencode.myfi.core.permission.PermissionRequester;
 import com.codencode.myfi.core.storage.MyFiPreferences;
 import com.codencode.myfi.feature.discovery.broadcast.BleDeviceBroadcaster;
@@ -68,6 +79,9 @@ public class SendFragment extends Fragment {
     private TextView trustedAllBadge;
     private TextView trustedSubtitleText;
     private MaterialButton openChatButton;
+    private View bluetoothOffBanner;
+    private View wifiOffBanner;
+    private boolean connectivityReceiverRegistered;
 
     private BleDeviceBroadcaster bleBroadcaster;
     private GattServerManager gattServerManager;
@@ -120,6 +134,7 @@ public class SendFragment extends Fragment {
         bindViews(view);
         configureActions(view);
         populateDeviceAndStorageInfo();
+        refreshConnectivityBanners();
         refreshTrustedDevicesCard();
         refreshHistorySummary();
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
@@ -145,6 +160,8 @@ public class SendFragment extends Fragment {
         trustedAllBadge = view.findViewById(R.id.tv_trusted_all);
         trustedSubtitleText = view.findViewById(R.id.tv_trusted_subtitle);
         openChatButton = view.findViewById(R.id.btn_open_chat);
+        bluetoothOffBanner = view.findViewById(R.id.banner_bluetooth_off);
+        wifiOffBanner = view.findViewById(R.id.banner_wifi_off);
     }
 
     private void configureActions(View view) {
@@ -166,6 +183,14 @@ public class SendFragment extends Fragment {
         };
         view.findViewById(R.id.card_today_stats).setOnClickListener(openHistory);
         view.findViewById(R.id.card_recent_activity).setOnClickListener(openHistory);
+
+        View.OnClickListener enableBluetooth = ignored -> openBluetoothEnablePrompt();
+        bluetoothOffBanner.setOnClickListener(enableBluetooth);
+        view.findViewById(R.id.btn_turn_on_bluetooth).setOnClickListener(enableBluetooth);
+
+        View.OnClickListener enableWifi = ignored -> openWifiEnablePanel();
+        wifiOffBanner.setOnClickListener(enableWifi);
+        view.findViewById(R.id.btn_turn_on_wifi).setOnClickListener(enableWifi);
     }
 
     private void populateDeviceAndStorageInfo() {
@@ -258,7 +283,7 @@ public class SendFragment extends Fragment {
             serverToggleButton.setBackgroundResource(R.drawable.bg_power_on);
             heroTitleText.setText("Ready to Connect");
             serverIpPillText.setText(formatDisplayAddress(currentServerUrl));
-            bleDeviceLabel.setText("BLE · " + preferences.getDeviceName());
+            refreshConnectivityBanners();
             logServerStarted(currentServerUrl);
             if (isResumed()) {
                 startBleIfPermitted();
@@ -402,31 +427,149 @@ public class SendFragment extends Fragment {
         super.onDestroy();
     }
 
+    private void refreshConnectivityBanners() {
+        if (!isAdded() || bluetoothOffBanner == null || wifiOffBanner == null) {
+            return;
+        }
+        boolean bluetoothEnabled = isBluetoothEnabled();
+        boolean wifiOrHotspotReady = isWifiOrHotspotReady();
+
+        bluetoothOffBanner.setVisibility(bluetoothEnabled ? View.GONE : View.VISIBLE);
+        wifiOffBanner.setVisibility(wifiOrHotspotReady ? View.GONE : View.VISIBLE);
+
+        if (serverRunning && !bluetoothEnabled) {
+            bleDeviceLabel.setText("BLE · Bluetooth off");
+        } else if (serverRunning) {
+            bleDeviceLabel.setText("BLE · " + preferences.getDeviceName());
+        }
+    }
+
+    private boolean isBluetoothEnabled() {
+        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        return adapter != null && adapter.isEnabled();
+    }
+
+    private boolean isWifiOrHotspotReady() {
+        try {
+            WifiManager wifiManager = (WifiManager) requireContext()
+                    .getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            if (wifiManager != null && wifiManager.isWifiEnabled()) {
+                return true;
+            }
+        } catch (RuntimeException ignored) {
+            // Fall through to IP check.
+        }
+        String ip = LocalAddressProvider.getHotspotIpv4Address();
+        return ip != null && !ip.isEmpty() && !ip.contains("IP Not Found");
+    }
+
+    private void openBluetoothEnablePrompt() {
+        boolean canRequestDirectEnable = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+                || ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.BLUETOOTH_CONNECT)
+                == PackageManager.PERMISSION_GRANTED;
+
+        if (canRequestDirectEnable) {
+            try {
+                startActivity(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
+                return;
+            } catch (RuntimeException ignored) {
+                // Fall back to Bluetooth settings screen.
+            }
+        }
+
+        try {
+            startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
+        } catch (RuntimeException ignored) {
+            Toast.makeText(requireContext(), "Please turn on Bluetooth in Settings", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void openWifiEnablePanel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                startActivity(new Intent(Settings.Panel.ACTION_WIFI));
+                return;
+            } catch (RuntimeException ignored) {
+                // Fall back to Wi-Fi settings screen.
+            }
+        }
+
+        try {
+            startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
+        } catch (RuntimeException ignored) {
+            Toast.makeText(requireContext(), "Please turn on Wi-Fi in Settings", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private final BroadcastReceiver connectivityReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            refreshConnectivityBanners();
+            if (serverRunning && intent != null
+                    && BluetoothAdapter.ACTION_STATE_CHANGED.equals(intent.getAction())) {
+                int state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR);
+                if (state == BluetoothAdapter.STATE_ON && isResumed()) {
+                    startBleIfPermitted();
+                }
+            }
+        }
+    };
+
+    private void registerConnectivityReceiver() {
+        if (connectivityReceiverRegistered || !isAdded()) {
+            return;
+        }
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
+        filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
+        filter.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
+        ContextCompat.registerReceiver(
+                requireContext(),
+                connectivityReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+        );
+        connectivityReceiverRegistered = true;
+    }
+
+    private void unregisterConnectivityReceiver() {
+        if (!connectivityReceiverRegistered || !isAdded()) {
+            return;
+        }
+        try {
+            requireContext().unregisterReceiver(connectivityReceiver);
+        } catch (IllegalArgumentException ignored) {
+            // Already unregistered.
+        }
+        connectivityReceiverRegistered = false;
+    }
+
     @Override
     public void onHiddenChanged(boolean hidden) {
         super.onHiddenChanged(hidden);
         if (!hidden) {
+            refreshConnectivityBanners();
             refreshTrustedDevicesCard();
             refreshHistorySummary();
-            if (serverRunning) {
-                bleDeviceLabel.setText("BLE · " + preferences.getDeviceName());
-            }
         }
     }
 
     @Override
     public void onResume() {
         super.onResume();
+        registerConnectivityReceiver();
+        refreshConnectivityBanners();
         refreshTrustedDevicesCard();
         refreshHistorySummary();
         if (serverRunning) {
-            bleDeviceLabel.setText("BLE · " + preferences.getDeviceName());
             startBleIfPermitted();
         }
     }
 
     @Override
     public void onPause() {
+        unregisterConnectivityReceiver();
         super.onPause();
         stopBle();
     }
