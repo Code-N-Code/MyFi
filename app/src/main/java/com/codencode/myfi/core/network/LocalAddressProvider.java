@@ -5,9 +5,11 @@ import java.net.NetworkInterface;
 import java.net.SocketException;
 import java.util.Collections;
 import java.util.Enumeration;
+import android.util.Log;
 
 public final class LocalAddressProvider {
     private static final String IP_NOT_FOUND = "IP Not Found";
+    private static final String TAG = "LocalAddressProvider";
 
     private LocalAddressProvider() {
     }
@@ -35,7 +37,7 @@ public final class LocalAddressProvider {
                 }
             }
         } catch (SocketException e) {
-            e.printStackTrace();
+            Log.e(TAG, "Failed to enumerate network interfaces for hotspot IPv4 address", e);
         }
 
         return IP_NOT_FOUND;
