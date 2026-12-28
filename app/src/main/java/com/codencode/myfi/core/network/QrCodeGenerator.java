@@ -16,6 +16,9 @@ public final class QrCodeGenerator {
     }
 
     public static Bitmap generate(String url) {
+        if (url == null || url.trim().isEmpty()) {
+            return null;
+        }
         Bitmap bitmap = Bitmap.createBitmap(
                 QR_CODE_SIZE_PX,
                 QR_CODE_SIZE_PX,
@@ -36,7 +39,7 @@ public final class QrCodeGenerator {
                 }
             }
         } catch (WriterException e) {
-            Log.e(TAG, "Failed to enumerate network interfaces for hotspot IPv4 address", e);
+            Log.e(TAG, "Failed to generate QR code", e);
         }
 
         return bitmap;
