@@ -5,10 +5,12 @@ import android.graphics.Color;
 
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.MultiFormatWriter;
+import com.google.zxing.WriterException;
 import com.google.zxing.common.BitMatrix;
-
+import android.util.Log;
 public final class QrCodeGenerator {
     private static final int QR_CODE_SIZE_PX = 500;
+    private static final String TAG = "QrCodeGenerator";
 
     private QrCodeGenerator() {
     }
@@ -33,8 +35,8 @@ public final class QrCodeGenerator {
                     bitmap.setPixel(x, y, bitMatrix.get(x, y) ? Color.BLACK : Color.WHITE);
                 }
             }
-        } catch (Exception e) {
-            e.printStackTrace();
+        } catch (WriterException e) {
+            Log.e(TAG, "Failed to enumerate network interfaces for hotspot IPv4 address", e);
         }
 
         return bitmap;
