@@ -28,8 +28,9 @@ public final class LocalAddressProvider {
 
                 Enumeration<InetAddress> addresses = networkInterface.getInetAddresses();
                 for (InetAddress address : Collections.list(addresses)) {
-                    if (!address.isLoopbackAddress() && address.getHostAddress().indexOf(':') < 0) {
-                        return address.getHostAddress();
+                    String hostAddress = address.getHostAddress();
+                    if (!address.isLoopbackAddress() && hostAddress != null && hostAddress.indexOf(':') < 0) {
+                        return hostAddress;
                     }
                 }
             }
