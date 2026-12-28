@@ -5,7 +5,6 @@ import java.net.NetworkInterface;
 import java.net.SocketException;
 import java.util.Collections;
 import java.util.Enumeration;
-import java.util.Objects;
 
 public final class LocalAddressProvider {
     private static final String IP_NOT_FOUND = "IP Not Found";
@@ -29,8 +28,9 @@ public final class LocalAddressProvider {
 
                 Enumeration<InetAddress> addresses = networkInterface.getInetAddresses();
                 for (InetAddress address : Collections.list(addresses)) {
-                    if (!address.isLoopbackAddress() && Objects.requireNonNull(address.getHostAddress()).indexOf(':') < 0) {
-                        return address.getHostAddress();
+                    String hostAddress = address.getHostAddress();
+                    if (!address.isLoopbackAddress() && hostAddress != null && hostAddress.indexOf(':') < 0) {
+                        return hostAddress;
                     }
                 }
             }
