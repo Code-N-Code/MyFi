@@ -5,6 +5,7 @@ import android.content.Context;
 import com.codencode.myfi.core.http.HttpEndpoint;
 import com.codencode.myfi.feature.chat.server.ActiveTransferRegistry;
 import com.codencode.myfi.feature.chat.server.ChatEventChannel;
+import com.codencode.myfi.feature.pair.WebPairingManager;
 import com.codencode.myfi.feature.receive.data.DownloadsIncomingFileRepository;
 import com.codencode.myfi.feature.receive.data.IncomingFileRepository;
 import com.codencode.myfi.feature.send.domain.SharedFile;
@@ -20,19 +21,30 @@ public class ShareServer extends NanoHTTPD {
     private final List<SharedFile> sharedFiles = new CopyOnWriteArrayList<>();
     private final ChatEventChannel chatEventChannel;
     private final ActiveTransferRegistry activeTransfers;
+    private final WebPairingManager webPairingManager;
     private final Map<String, HttpEndpoint> routes;
     private ShareServerEventListener eventListener;
 
     public ShareServer(int port, Context context) {
-        this(port, context, new DownloadsIncomingFileRepository(context), new ChatEventChannel(), new ActiveTransferRegistry());
+        this(port, context, new DownloadsIncomingFileRepository(context), new ChatEventChannel(), new ActiveTransferRegistry(), new WebPairingManager());
     }
 
     public ShareServer(int port, Context context, ChatEventChannel chatEventChannel, ActiveTransferRegistry activeTransfers) {
-        this(port, context, new DownloadsIncomingFileRepository(context), chatEventChannel, activeTransfers);
+        this(port, context, new DownloadsIncomingFileRepository(context), chatEventChannel, activeTransfers, new WebPairingManager());
+    }
+
+    public ShareServer(
+            int port,
+            Context context,
+            ChatEventChannel chatEventChannel,
+            ActiveTransferRegistry activeTransfers,
+            WebPairingManager webPairingManager
+    ) {
+        this(port, context, new DownloadsIncomingFileRepository(context), chatEventChannel, activeTransfers, webPairingManager);
     }
 
     ShareServer(int port, Context context, IncomingFileRepository incomingFiles) {
-        this(port, context, incomingFiles, new ChatEventChannel(), new ActiveTransferRegistry());
+        this(port, context, incomingFiles, new ChatEventChannel(), new ActiveTransferRegistry(), new WebPairingManager());
     }
 
     ShareServer(
@@ -42,9 +54,21 @@ public class ShareServer extends NanoHTTPD {
             ChatEventChannel chatEventChannel,
             ActiveTransferRegistry activeTransfers
     ) {
+        this(port, context, incomingFiles, chatEventChannel, activeTransfers, new WebPairingManager());
+    }
+
+    ShareServer(
+            int port,
+            Context context,
+            IncomingFileRepository incomingFiles,
+            ChatEventChannel chatEventChannel,
+            ActiveTransferRegistry activeTransfers,
+            WebPairingManager webPairingManager
+    ) {
         super(port);
         this.chatEventChannel = chatEventChannel;
         this.activeTransfers = activeTransfers;
+        this.webPairingManager = webPairingManager;
         routes = ShareRouteRegistry.create(
                 context,
                 sharedFiles,
@@ -85,7 +109,8 @@ public class ShareServer extends NanoHTTPD {
                 },
                 incomingFiles,
                 chatEventChannel,
-                activeTransfers
+                activeTransfers,
+                webPairingManager
         );
     }
 
@@ -108,6 +133,10 @@ public class ShareServer extends NanoHTTPD {
 
     public ActiveTransferRegistry getActiveTransfers() {
         return activeTransfers;
+    }
+
+    public WebPairingManager getWebPairingManager() {
+        return webPairingManager;
     }
 
     @Override

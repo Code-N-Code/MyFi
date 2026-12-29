@@ -12,6 +12,7 @@ import com.codencode.myfi.core.storage.MyFiPreferences;
 import com.codencode.myfi.feature.chat.server.ActiveTransferRegistry;
 import com.codencode.myfi.feature.chat.server.ChatEventChannel;
 import com.codencode.myfi.feature.chat.server.TransferCancelEndpoint;
+import com.codencode.myfi.feature.pair.WebPairingManager;
 import com.codencode.myfi.feature.send.data.SafShareFolderRepository;
 import com.codencode.myfi.feature.send.data.ShareFolderRepository;
 import com.codencode.myfi.feature.send.domain.ShareSession;
@@ -29,6 +30,7 @@ public final class ShareSessionManager {
     private final ShareFolderRepository folderRepository;
     private final ChatEventChannel chatEventChannel = new ChatEventChannel();
     private final ActiveTransferRegistry activeTransfers = new ActiveTransferRegistry();
+    private final WebPairingManager webPairingManager = new WebPairingManager();
     private final List<SharedFile> sharedFiles = new ArrayList<>();
 
     private ShareServer shareServer;
@@ -43,7 +45,7 @@ public final class ShareSessionManager {
         preferences = new MyFiPreferences(appContext);
         folderRepository = new SafShareFolderRepository(appContext);
         activePort = preferences.getServerPort();
-        shareServer = new ShareServer(activePort, appContext, chatEventChannel, activeTransfers);
+        shareServer = new ShareServer(activePort, appContext, chatEventChannel, activeTransfers, webPairingManager);
     }
 
     @NonNull
@@ -51,12 +53,17 @@ public final class ShareSessionManager {
         return chatEventChannel;
     }
 
+    @NonNull
+    public WebPairingManager getWebPairingManager() {
+        return webPairingManager;
+    }
+
     public ShareSession startSharing() throws IOException {
         if (!serverRunning) {
             int configuredPort = preferences.getServerPort();
             if (shareServer == null || activePort != configuredPort) {
                 activePort = configuredPort;
-                shareServer = new ShareServer(activePort, appContext, chatEventChannel, activeTransfers);
+                shareServer = new ShareServer(activePort, appContext, chatEventChannel, activeTransfers, webPairingManager);
                 if (progressListener != null) {
                     shareServer.setDownloadProgressListener(progressListener);
                 }
