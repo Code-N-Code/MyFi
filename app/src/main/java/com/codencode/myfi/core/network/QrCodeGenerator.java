@@ -5,15 +5,20 @@ import android.graphics.Color;
 
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.MultiFormatWriter;
+import com.google.zxing.WriterException;
 import com.google.zxing.common.BitMatrix;
-
+import android.util.Log;
 public final class QrCodeGenerator {
     private static final int QR_CODE_SIZE_PX = 500;
+    private static final String TAG = "QrCodeGenerator";
 
     private QrCodeGenerator() {
     }
 
     public static Bitmap generate(String url) {
+        if (url == null || url.trim().isEmpty()) {
+            return null;
+        }
         Bitmap bitmap = Bitmap.createBitmap(
                 QR_CODE_SIZE_PX,
                 QR_CODE_SIZE_PX,
@@ -33,8 +38,8 @@ public final class QrCodeGenerator {
                     bitmap.setPixel(x, y, bitMatrix.get(x, y) ? Color.BLACK : Color.WHITE);
                 }
             }
-        } catch (Exception e) {
-            e.printStackTrace();
+        } catch (WriterException e) {
+            Log.e(TAG, "Failed to generate QR code", e);
         }
 
         return bitmap;

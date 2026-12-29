@@ -9,7 +9,7 @@ import com.codencode.myfi.feature.chat.server.ActiveTransferRegistry;
 import com.codencode.myfi.feature.chat.server.ChatEventChannel;
 import com.codencode.myfi.feature.receive.data.IncomingFileRepository;
 import com.codencode.myfi.feature.receive.data.IncomingFileRepository.PendingIncomingFile;
-import com.codencode.myfi.feature.receive.domain.IncomingFile;
+
 import com.codencode.myfi.feature.receive.domain.ReceiveResult;
 import com.codencode.myfi.feature.send.server.ShareServerEventListener;
 
@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
 import org.apache.commons.fileupload2.core.MultipartInput;
 import org.apache.commons.fileupload2.core.ParameterParser;
 import org.apache.commons.io.input.BoundedInputStream;
-
+import org.apache.commons.io.IOUtils;
 import fi.iki.elonen.NanoHTTPD.IHTTPSession;
 import fi.iki.elonen.NanoHTTPD.Method;
 import fi.iki.elonen.NanoHTTPD.Response;
@@ -92,13 +92,14 @@ public final class FileUploadEndpoint implements HttpEndpoint {
         if (contentTypeParts.length == 0 || !"multipart/form-data".equalsIgnoreCase(contentTypeParts[0].trim())) {
             return error(Status.UNSUPPORTED_MEDIA_TYPE, "Uploads must use multipart/form-data");
         }
-        if (headers.containsKey("transfer-encoding") || !headers.containsKey("content-length")) {
+        String contentLengthHeader = headers.get("content-length");
+        if (headers.containsKey("transfer-encoding") || contentLengthHeader == null) {
             return error(Status.LENGTH_REQUIRED, "Uploads require a Content-Length header");
         }
 
         long requestSize;
         try {
-            requestSize = Long.parseLong(headers.get("content-length"));
+            requestSize = Long.parseLong(contentLengthHeader);
         } catch (NumberFormatException exception) {
             return error(Status.BAD_REQUEST, "Invalid Content-Length");
         }
@@ -212,10 +213,7 @@ public final class FileUploadEndpoint implements HttpEndpoint {
                 return error(Status.BAD_REQUEST, "Select at least one file to upload");
             }
             if (body.getCount() < requestSize) {
-                byte[] remainder = new byte[8192];
-                while (body.read(remainder) != -1) {
-                    // Consume any multipart epilogue before the next HTTP request.
-                }
+                IOUtils.consume(body);
                 if (body.getCount() < requestSize) {
                     return error(Status.BAD_REQUEST, "The upload ended before the request was complete");
                 }
