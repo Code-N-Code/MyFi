@@ -139,6 +139,7 @@ public class SendFragment extends Fragment {
         refreshHistorySummary();
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
         viewModel.getHistoryUpdatedAt().observe(getViewLifecycleOwner(), ignored -> refreshHistorySummary());
+        viewModel.getWebPairingRequests().observe(getViewLifecycleOwner(), this::handleWebPairingRequest);
         viewModel.onScreenStarted();
     }
 
@@ -375,6 +376,38 @@ public class SendFragment extends Fragment {
                 .setCancelable(false)
                 .setPositiveButton("Accept", (dialog, which) -> gattServerManager.approveClient(deviceId))
                 .setNegativeButton("Decline", (dialog, which) -> gattServerManager.declineClient(deviceId))
+                .create();
+        pendingApprovalDialog.show();
+    }
+
+    private void handleWebPairingRequest(@Nullable SendViewModel.WebPairingRequestEvent event) {
+        if (event == null || !isAdded()) {
+            return;
+        }
+        viewModel.clearPendingWebPairingRequest();
+
+        if (!preferences.isRequireApprovalEnabled()) {
+            trustedDevicesStore.saveOrUpdateDevice("web:" + event.requestId, event.clientName);
+            refreshTrustedDevicesCard();
+            openTransferChat(event.clientName);
+            return;
+        }
+
+        if (pendingApprovalDialog != null && pendingApprovalDialog.isShowing()) {
+            pendingApprovalDialog.dismiss();
+        }
+
+        pendingApprovalDialog = new AlertDialog.Builder(requireContext())
+                .setTitle("Connection Request")
+                .setMessage("Allow " + event.clientName + " to connect and share files?")
+                .setCancelable(false)
+                .setPositiveButton("Accept", (dialog, which) -> {
+                    viewModel.approveWebPairing(event.requestId);
+                    trustedDevicesStore.saveOrUpdateDevice("web:" + event.requestId, event.clientName);
+                    refreshTrustedDevicesCard();
+                    openTransferChat(event.clientName);
+                })
+                .setNegativeButton("Decline", (dialog, which) -> viewModel.declineWebPairing(event.requestId))
                 .create();
         pendingApprovalDialog.show();
     }

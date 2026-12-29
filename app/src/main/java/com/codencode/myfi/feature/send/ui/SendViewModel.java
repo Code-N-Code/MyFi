@@ -18,6 +18,7 @@ import com.codencode.myfi.feature.chat.server.ChatEvent;
 import com.codencode.myfi.feature.chat.server.ChatEventChannel;
 import com.codencode.myfi.feature.history.data.TransferHistoryStore;
 import com.codencode.myfi.feature.history.data.TransferRecord;
+import com.codencode.myfi.feature.pair.WebPairingManager;
 import com.codencode.myfi.feature.send.ShareSessionManager;
 import com.codencode.myfi.feature.send.domain.ShareSession;
 import com.codencode.myfi.feature.send.domain.SharedFile;
@@ -88,6 +89,16 @@ public class SendViewModel extends AndroidViewModel {
         }
     }
 
+    public static final class WebPairingRequestEvent {
+        public final String requestId;
+        public final String clientName;
+
+        public WebPairingRequestEvent(String requestId, String clientName) {
+            this.requestId = requestId;
+            this.clientName = clientName;
+        }
+    }
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ShareSessionManager sessionManager;
     private final MyFiPreferences preferences;
@@ -95,6 +106,7 @@ public class SendViewModel extends AndroidViewModel {
     private final MutableLiveData<SendUiState> uiState = new MutableLiveData<>();
     private final MutableLiveData<FileTransferUpdate> fileTransferUpdates = new MutableLiveData<>();
     private final MutableLiveData<IncomingUploadUpdate> incomingUploadUpdates = new MutableLiveData<>();
+    private final MutableLiveData<WebPairingRequestEvent> webPairingRequests = new MutableLiveData<>();
     private final MutableLiveData<Long> historyUpdatedAt = new MutableLiveData<>();
     private final Map<String, IncomingUploadUpdate> activeIncomingUploads = new LinkedHashMap<>();
     private final ChatEventChannel.EventListener chatListener = this::onChatEventReceived;
@@ -189,6 +201,14 @@ public class SendViewModel extends AndroidViewModel {
             }
         });
         sessionManager.getChatEventChannel().addListener(chatListener);
+        sessionManager.getWebPairingManager().setRequestListener((requestId, clientName) ->
+                mainHandler.post(() -> {
+                    if (!preferences.isRequireApprovalEnabled()) {
+                        sessionManager.getWebPairingManager().approveRequest(requestId);
+                    }
+                    webPairingRequests.setValue(new WebPairingRequestEvent(requestId, clientName));
+                })
+        );
         shareSession = sessionManager.stopSharing();
         publishState();
     }
@@ -216,6 +236,25 @@ public class SendViewModel extends AndroidViewModel {
     @NonNull
     public LiveData<Long> getHistoryUpdatedAt() {
         return historyUpdatedAt;
+    }
+
+    @NonNull
+    public LiveData<WebPairingRequestEvent> getWebPairingRequests() {
+        return webPairingRequests;
+    }
+
+    public void clearPendingWebPairingRequest() {
+        webPairingRequests.setValue(null);
+    }
+
+    @Nullable
+    public WebPairingManager.PairingRequest approveWebPairing(@NonNull String requestId) {
+        return sessionManager.getWebPairingManager().approveRequest(requestId);
+    }
+
+    @Nullable
+    public WebPairingManager.PairingRequest declineWebPairing(@NonNull String requestId) {
+        return sessionManager.getWebPairingManager().declineRequest(requestId);
     }
 
     public boolean isServerRunning() {
